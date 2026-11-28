@@ -1,9 +1,8 @@
 /**
  * Supabase JWT manager — fetches and caches a token for Realtime / RLS auth.
  *
- * Two paths:
- *   - Authenticated user → token saved at signin/signup time (auth-modal.js)
- *   - Anonymous user → POST /api/auth/guest-token with X-Whacka-UID header
+ * Authenticated tokens may be stored by legacy integrations. Anonymous access
+ * uses the Supabase anon key directly; this module no longer mints Whacka tokens.
  *
  * Refreshes when the cached token is expiring within 24h or absent.
  * Returns null (gracefully) if server doesn't support it (SUPABASE_LEGACY_JWT_SECRET unset).
@@ -13,12 +12,10 @@
 
 // Explicit .js extensions + a guarded env read keep this chain importable by
 // plain node for the lib's unit tests (Vite resolves both forms identically).
-import { getAuthHeaders } from './_headers.js'
 import { getPlatformToken } from './_platform-auth.js'
 import { getAppUserId, startFreshAnonymousId } from './user.js'
 import { noteIdentityChange } from './_identity-change.js'
 import { storeGet, storeSet, storeRemove } from './_session-store.js'
-import { sdkFetch } from './_fetch.js'
 
 const STORAGE_KEY = '__whacka_supabase_token'
 const GATE_TOKEN_KEY = '__whacka_gate_token'
@@ -39,10 +36,6 @@ export function getDeviceToken() {
 }
 
 const ENV = (typeof import.meta !== 'undefined' && import.meta.env) || {}
-const API_BASE = ENV.VITE_API_BASE || ''
-// A guest token is fetched on the way to the first realtime subscribe; a
-// stalled request here used to hold every live list on the page hostage.
-const GUEST_TOKEN_TIMEOUT_MS = 15_000
 
 function readStored() {
   return storeGet(STORAGE_KEY)
@@ -160,34 +153,7 @@ async function startFreshOnTaken(res) {
 }
 
 async function fetchGuestToken() {
-  let uid
-  try { uid = getAppUserId() } catch { return null }
-  if (!uid) return null
-  try {
-    // Carry the private-app gate pass (and the owner preview token) + projectId
-    // so a refreshed token keeps its gate claim — otherwise a token refresh on a
-    // private app would silently drop the claim and break direct/realtime reads.
-    // The full auth header set (review 2026-09-27): a signed-in bundle must
-    // send its Authorization next to the account id, or the server refuses to
-    // mint a realtime token for an account it cannot verify.
-    const headers = { ...getAuthHeaders(), 'X-Whacka-UID': uid, 'Content-Type': 'application/json' }
-    const g = storeGet(GATE_TOKEN_KEY); if (g) headers['X-Whacka-Gate'] = g
-    const preview = ENV.VITE_PREVIEW_TOKEN
-    if (preview) headers['X-Whacka-Preview'] = preview
-    // Ask the server to claim this device id and hand back its token: the stored
-    // token (refresh / prove prior holding), or "new" on first acquisition.
-    headers['X-Whacka-Device'] = getDeviceToken() || 'new'
-    _sent = { uid, held: readStored() }
-    const res = await sdkFetch(`${API_BASE}/api/auth/guest-token`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ projectId: ENV.VITE_PROJECT_ID }),
-    }, { timeoutMs: GUEST_TOKEN_TIMEOUT_MS, route: 'auth/guest-token' })
-    if (!res.ok) return (await startFreshOnTaken(res)) ? fetchGuestToken() : null
-    const { supabaseToken, deviceToken } = await res.json()
-    if (deviceToken) { try { storeSet(DEVICE_TOKEN_KEY, deviceToken) } catch {} }
-    return supabaseToken || null
-  } catch { return null }
+  return null
 }
 
 function pageChangedSinceSent() {

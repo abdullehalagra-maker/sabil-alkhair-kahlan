@@ -1,0 +1,10 @@
+{
+  "collections": {
+    "phases": { "create": { "by": "owner" } },
+    "donations": { "create": { "by": "owner" } },
+    "media": { "create": { "by": "owner" } },
+    "news": { "create": { "by": "owner" } },
+    "ticker": { "create": { "by": "owner" } },
+    "settings": { "create": { "by": "owner" } }
+  }
+}

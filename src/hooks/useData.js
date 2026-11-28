@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { selectAllProjectRows } from '../lib/project-data'
+import { projectData } from '../lib/project-data'
 import { useLiveShared } from '../lib/useLive'
 import { sortPhasesAsc } from '../format'
 
@@ -36,7 +36,7 @@ export function useTotals() {
 
   const load = useCallback(async () => {
     try {
-      const donations = await selectAllProjectRows('donations')
+      const donations = await projectData.selectAll('donations')
       let yer = 0
       let sar = 0
       const byPhase = {}
@@ -68,10 +68,10 @@ export function useTotals() {
 
   useEffect(() => {
     load()
-    const un = db.subscribeShared('donations', () => load())
+    const sub = projectData.subscribe('donations', () => load())
     return () => {
       try {
-        un && un()
+        sub && sub.unsubscribe()
       } catch {
         /* ignore */
       }

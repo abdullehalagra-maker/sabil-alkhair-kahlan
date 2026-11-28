@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { db } from '../../lib/db'
+import { projectData } from '../../lib/project-data'
 import { usePhases } from '../../hooks/useData'
 import { num, ordinal, sortPhasesDesc, TRACK_NAMES } from '../../format'
 import StatusBadge from '../StatusBadge'
@@ -91,10 +91,10 @@ export default function AdminPhases() {
     }
     try {
       if (editId) {
-        await db.updateShared('phases', editId, payload)
+        await projectData.update('phases', editId, payload)
         setMsg({ kind: 'ok', text: 'تم تحديث المرحلة.' })
       } else {
-        await db.insertShared('phases', payload)
+        await projectData.insert('phases', payload)
         setMsg({ kind: 'ok', text: 'تمت إضافة المرحلة.' })
       }
       reset()
@@ -108,7 +108,7 @@ export default function AdminPhases() {
   const remove = async (p) => {
     if (!window.confirm(`حذف «${p.title}»؟ ستبقى تبرعاتها في السجل بدون مرحلة.`)) return
     try {
-      await db.deleteShared('phases', p.id)
+      await projectData.delete('phases', p.id)
       setMsg({ kind: 'ok', text: 'تم حذف المرحلة.' })
     } catch (err) {
       setMsg({ kind: 'error', text: err?.message || 'تعفّل الحذف.' })

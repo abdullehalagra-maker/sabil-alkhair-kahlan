@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Upload, Loader2 } from 'lucide-react'
-import { db } from '../../lib/db'
-import { storage } from '../../lib/storage'
+import { projectData } from '../../lib/project-data'
 import { useLiveShared } from '../../lib/useLive'
 import { fmtDate, todayISO } from '../../format'
 import SafeImage from '../SafeImage'
@@ -40,7 +39,7 @@ export default function AdminNews() {
     if (!file) return
     setUploading(true)
     try {
-      const { url } = await storage.upload(file, file.name)
+      const { url } = await projectData.upload(file, file.name)
       set('image_url', url)
     } catch (err) {
       setMsg({ kind: 'error', text: err?.message || 'تعفّل رفع الصورة.' })
@@ -66,10 +65,10 @@ export default function AdminNews() {
     }
     try {
       if (editId) {
-        await db.updateShared('news', editId, payload)
+        await projectData.update('news', editId, payload)
         setMsg({ kind: 'ok', text: 'تم تحديث الخبر.' })
       } else {
-        await db.insertShared('news', payload)
+        await projectData.insert('news', payload)
         setMsg({ kind: 'ok', text: 'تم نشر الخبر.' })
       }
       reset()
@@ -83,7 +82,7 @@ export default function AdminNews() {
   const remove = async (n) => {
     if (!window.confirm(`حذف «${n.title}»؟`)) return
     try {
-      await db.deleteShared('news', n.id)
+      await projectData.delete('news', n.id)
       setMsg({ kind: 'ok', text: 'تم الحذف.' })
     } catch (err) {
       setMsg({ kind: 'error', text: err?.message || 'تعفّل الحذف.' })

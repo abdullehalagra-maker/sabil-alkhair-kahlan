@@ -10,7 +10,7 @@ import {
   Wallet,
   Radio,
 } from 'lucide-react'
-import { auth } from '../lib/auth'
+import { projectSupabase } from '../lib/project-data'
 import AdminDonations from '../components/admin/AdminDonations'
 import AdminPhases from '../components/admin/AdminPhases'
 import AdminMedia from '../components/admin/AdminMedia'
@@ -27,7 +27,7 @@ const TABS = [
   { key: 'settings', label: 'التحويل', icon: Wallet },
 ]
 
-function Gate({ signedIn, onSignIn }) {
+function Gate({ signedIn, email, password, busy, error, onEmailChange, onPasswordChange, onSignIn }) {
   return (
     <div className="max-w-lg mx-auto w-full px-4 py-10 pb-28">
       <div className="card p-7 text-center rise">
@@ -42,12 +42,35 @@ function Gate({ signedIn, onSignIn }) {
             ? 'الحساب المسجّل حالياً لا يملك صلاحية إدارة هذه المنصة. سجّل الدخول بحساب المشرف المسؤول.'
             : 'سجّل الدخول بحساب المشرف لتسجيل التبرعات، وإدارة المراحل والوسائط والأخبار.'}
         </p>
-        <button onClick={onSignIn} className="btn-primary w-full mt-5">
-          <LogIn size={17} />
-          {signedIn ? 'تبديل الحساب' : 'تسجيل دخول المشرف'}
-        </button>
+        {error && <p role="alert" className="text-[12px] text-red-700 mt-3">{error}</p>}
+        <form onSubmit={onSignIn} className="mt-5 space-y-3 text-right">
+          <input
+            type="email"
+            autoComplete="username"
+            required
+            value={email}
+            onChange={(event) => onEmailChange(event.target.value)}
+            placeholder="البريد الإلكتروني"
+            aria-label="البريد الإلكتروني"
+            className="field"
+          />
+          <input
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(event) => onPasswordChange(event.target.value)}
+            placeholder="كلمة المرور"
+            aria-label="كلمة المرور"
+            className="field"
+          />
+          <button type="submit" disabled={busy || !projectSupabase} className="btn-primary w-full">
+            <LogIn size={17} />
+            {busy ? 'جارٍ تسجيل الدخول...' : signedIn ? 'تسجيل الدخول بحساب آخر' : 'تسجيل دخول المشرف'}
+          </button>
+        </form>
         <p className="text-[10px] text-slate-400 mt-4 leading-relaxed">
-          لا تُخزَّن كلمات المرور داخل التطبيق — يجري التحقق منها عبر نظام الحسابات الآمن.
+          يتطلب حساب Supabase Auth بصلاحية المشرف.
         </p>
       </div>
     </div>
@@ -55,32 +78,60 @@ function Gate({ signedIn, onSignIn }) {
 }
 
 export default function AdminPage() {
-  const [user, setUser] = useState(() => auth.getCurrentUser())
+  const [user, setUser] = useState(null)
   const [tab, setTab] = useState('donations')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    const un = auth.onAuthChange((u) => setUser(u))
+    if (!projectSupabase) return undefined
+    projectSupabase.auth.getSession().then(({ data, error: sessionError }) => {
+      if (sessionError) setError(sessionError.message)
+      setUser(data?.session?.user || null)
+    })
+    const { data } = projectSupabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user || null)
+    })
     return () => {
-      try {
-        un && un()
-      } catch {
-        /* ignore */
-      }
+      data.subscription.unsubscribe()
     }
   }, [])
 
-  const isOwner = !!user && auth.isAppOwner()
+  const isOwner = user?.app_metadata?.role === 'admin'
 
-  const signIn = async () => {
+  const signIn = async (event) => {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
     try {
-      await auth.signIn()
-      setUser(auth.getCurrentUser())
-    } catch {
-      /* ignore */
+      const { data, error: signInError } = await projectSupabase.auth.signInWithPassword({ email, password })
+      if (signInError) throw signInError
+      if (data.user?.app_metadata?.role !== 'admin') {
+        await projectSupabase.auth.signOut()
+        throw new Error('هذا الحساب لا يملك صلاحية المشرف في Supabase.')
+      }
+      setPassword('')
+    } catch (signInError) {
+      setError(signInError?.message || 'تعذّر تسجيل الدخول.')
+    } finally {
+      setBusy(false)
     }
   }
 
-  if (!isOwner) return <Gate signedIn={!!user} onSignIn={signIn} />
+  if (!isOwner) return (
+    <Gate
+      signedIn={!!user}
+      email={email}
+      password={password}
+      busy={busy}
+      error={!projectSupabase ? 'إعدادات Supabase غير موجودة.' : error}
+      onEmailChange={setEmail}
+      onPasswordChange={setPassword}
+      onSignIn={signIn}
+    />
+  )
 
   return (
     <div className="max-w-[1400px] mx-auto w-full px-4 md:px-8 py-6 md:py-10 pb-28 md:pb-12">
@@ -95,6 +146,13 @@ export default function AdminPage() {
           إدارة كاملة للتبرعات والمراحل والوسائط والأخبار وحسابات التحويل — تنعكس التغييرات فوراً على
           الموقع العام.
         </p>
+        <button
+          type="button"
+          onClick={() => projectSupabase.auth.signOut()}
+          className="mt-3 text-[12px] font-bold text-slate-600 hover:text-slate-900"
+        >
+          تسجيل الخروج
+        </button>
       </header>
 
       <div className="sticky top-0 z-20 -mx-4 md:mx-0 px-4 md:px-0 py-3 mt-4 bg-[#f6f9fc]/95 backdrop-blur">

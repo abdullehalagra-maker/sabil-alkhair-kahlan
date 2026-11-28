@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Plus, Save, ArrowUp, ArrowDown, Radio } from 'lucide-react'
-import { db } from '../../lib/db'
+import { projectData } from '../../lib/project-data'
 import { useLiveShared } from '../../lib/useLive'
 import { AdminCard, Field, Notice, RowActions } from './ui'
 
@@ -41,7 +41,7 @@ export default function AdminTicker() {
     setBusy(true)
     try {
       if (editId) {
-        await db.updateShared('ticker', editId, {
+        await projectData.update('ticker', editId, {
           text,
           badge: form.badge,
           active: form.active,
@@ -52,7 +52,7 @@ export default function AdminTicker() {
           (m, t) => Math.max(m, Number(t.sort_order) || 0),
           -1,
         )
-        await db.insertShared('ticker', {
+        await projectData.insert('ticker', {
           text,
           badge: form.badge,
           active: form.active,
@@ -71,7 +71,7 @@ export default function AdminTicker() {
   const remove = async (t) => {
     if (!window.confirm(`حذف «${t.text}» من الشريط؟`)) return
     try {
-      await db.deleteShared('ticker', t.id)
+      await projectData.delete('ticker', t.id)
       setMsg({ kind: 'ok', text: 'تم الحذف من الشريط.' })
     } catch (err) {
       setMsg({ kind: 'error', text: err?.message || 'تعفّل الحذف.' })
@@ -80,7 +80,7 @@ export default function AdminTicker() {
 
   const toggle = async (t) => {
     try {
-      await db.updateShared('ticker', t.id, { active: t.active === false })
+      await projectData.update('ticker', t.id, { active: t.active === false })
     } catch (err) {
       setMsg({ kind: 'error', text: err?.message || 'تعفّل التحديث.' })
     }
@@ -96,15 +96,10 @@ export default function AdminTicker() {
     const ops = next
       .map((x, i) => ({ x, i }))
       .filter(({ x, i }) => Number(x.sort_order) !== i)
-      .map(({ x, i }) => ({
-        action: 'updateShared',
-        collection: 'ticker',
-        id: x.id,
-        data: { sort_order: i },
-      }))
+      .map(({ x, i }) => ({ id: x.id, data: { sort_order: i } }))
     if (!ops.length) return
     try {
-      await db.batch(ops)
+      await projectData.updateMany('ticker', ops)
     } catch (err) {
       setMsg({ kind: 'error', text: err?.message || 'تعفّل الترتيب.' })
     }

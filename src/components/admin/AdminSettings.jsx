@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { db } from '../../lib/db'
+import { projectData } from '../../lib/project-data'
 import { useSettings } from '../../hooks/useData'
 import { AdminCard, Field, Notice } from './ui'
 
@@ -34,7 +34,7 @@ export default function AdminSettings() {
     setMsg(null)
     setBusy(true)
     try {
-      await db.upsertShared(
+      await projectData.upsert(
         'settings',
         {
           sar_rate: Number(rate) || 145,

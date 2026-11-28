@@ -2,23 +2,14 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
 import './index.css'
-import { getAuthHeaders } from './lib/_headers'
 import { installHostBridge } from './lib/_host-bridge'
 import { installEmbedShims } from './lib/_embed-shims'
-import { setSupabaseToken } from './lib/_supabase-token'
-import { installClientErrorReporting } from './lib/_client-report'
 import { installStorageNotice } from './lib/_storage-notice'
-import { storeSet, storageDenied } from './lib/_session-store'
-import { popMagicKey, fetchGateStatus, submitGateCode, clearGateToken, gateSeedIsOpen, gateSeedIsLocked, setGateSeed, noteGateScreen } from './lib/_gate'
-import { sdkFetch } from './lib/_fetch'
 import { brandingHidden, brandingKnown, onBrandingChange, refreshBranding } from './lib/_branding'
-import { parseOAuthReturnHash } from './lib/_oauth-return'
 import { resolveFaceLang, onFaceLangChange } from './lib/_lang.js'
 import { onIdentityChange, identityAccountEpoch } from './lib/_identity-change'
 import { pagePublish, askWorkerPublish, isSamePublish } from './lib/_update-check'
-import GateLock from './components/GateLock'
-import { db } from './lib/db';
-globalThis.db = db;
+
 // Error capture is now in index.html (regular <script>) so it runs
 // BEFORE ESM module linking — catching import/export errors that would
 // otherwise kill the module graph before any in-module code executes.
@@ -108,38 +99,9 @@ installHostBridge()
 // navigate itself into a frame-refusing site.
 installEmbedShims()
 
-// Forward client-side crashes (white-screen class) to the server in the
-// published app, so app_health surfaces them to the build agent. Drains the
-// buffer that index.html's inline handler filled before modules loaded.
-installClientErrorReporting()
-
 // Tell a visitor whose browser blocks site storage why they get signed out on
 // every reopen (identity itself survives the visit via _session-store).
 installStorageNotice()
-
-// ── Record app session for analytics (skip preview/editor mode) ──
-;(() => {
-  const projectId = import.meta.env.VITE_PROJECT_ID
-  if (!projectId || import.meta.env.VITE_PREVIEW_TOKEN) return
-  const base = import.meta.env.VITE_API_BASE || ''
-
-  const ua = navigator.userAgent || ''
-  const isIOS =
-    /iPad|iPhone|iPod/.test(ua) ||
-    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1)
-  const isMobile =
-    /Android|iPhone|iPad|iPod|webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua) ||
-    ((navigator.maxTouchPoints || 0) > 1 && window.innerWidth < 1024)
-  const isStandalone =
-    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
-    window.navigator.standalone === true
-
-  fetch(`${base}/api/app/${projectId}/session`, {
-    method: 'POST',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ isStandalone, isMobile, isIOS }),
-  }).catch(() => {})
-})()
 
 // The app moved to another Whacka region (cells M2b; the SDK fires this once, on the
 // move notice its old region posts): offer the same refresh a publish offers — the
@@ -223,26 +185,6 @@ if (IS_NATIVE_SHELL) {
   setTimeout(() => {
     try { window.Capacitor?.Plugins?.CapacitorUpdater?.notifyAppReady?.() } catch { /* ignore */ }
   }, 0)
-  // Google OAuth deep-link return: the system browser (Custom Tab) finishes
-  // the flow at /auth/app-callback, which redirects to
-  // {applicationId}://auth#wk_code=… — Android routes that intent back here
-  // and the App plugin surfaces it as appUrlOpen. Exchange exactly like the
-  // web #wk_code boot path (exchangeWkCode is hoisted from below). Guarded
-  // end-to-end: on binaries without the App/Browser plugins this whole block
-  // is a no-op and the auth modal shows its update hint instead.
-  try {
-    window.Capacitor?.Plugins?.App?.addListener?.('appUrlOpen', (event) => {
-      try {
-        const m = String(event?.url || '').match(/[#&?]wk_code=([^&]+)/)
-        if (!m) return
-        try {
-          const closing = window.Capacitor.Plugins.Browser?.close?.()
-          if (closing && typeof closing.catch === 'function') closing.catch(() => {})
-        } catch { /* Browser.close is a no-op on Android Custom Tabs */ }
-        exchangeWkCode(decodeURIComponent(m[1]))
-      } catch { /* never let an auth return break the running app */ }
-    })
-  } catch { /* plugin absent (old binary) */ }
 }
 
 // Register Service Worker (skip in iframe / preview mode, and in the native
@@ -626,26 +568,12 @@ function AccountBoundary({ children }) {
 // Which screen is up decides what a gate refusal does: the app reloads into
 // the lock screen, the lock screen stays put (_gate.js handleGatedResponse, P65).
 function mountApp() {
-  noteGateScreen('app')
   getReactRoot().render(
     <React.StrictMode>
       <ErrorBoundary>
         <AccountBoundary>
           <App />
         </AccountBoundary>
-        {_WK_GAME ? null : <WhackaBadge />}
-      </ErrorBoundary>
-    </React.StrictMode>,
-  )
-  dismissSplash()
-}
-
-function mountLock(status) {
-  noteGateScreen('lock')
-  getReactRoot().render(
-    <React.StrictMode>
-      <ErrorBoundary>
-        <GateLock status={status} />
       </ErrorBoundary>
     </React.StrictMode>,
   )
@@ -665,42 +593,6 @@ function mountLock(status) {
 // with the server async. If the owner has since enabled the gate, swap to the
 // lock screen. No cached answer, a cached "gated", or a magic-link key in the
 // URL → the awaited path (a private app must never flash its content).
-async function bootGated() {
-  const projectId = import.meta.env.VITE_PROJECT_ID
-  if (!projectId || import.meta.env.VITE_PREVIEW_TOKEN) { mountApp(); return }
-  const magic = popMagicKey()
-
-  if (!magic && gateSeedIsOpen()) {
-    mountApp()
-    fetchGateStatus().then((status) => {
-      if (!status) return
-      setGateSeed(!status.gated)
-      if (!status.gated) { clearGateToken(); return }
-      if (!status.unlocked) mountLock(status)
-    }).catch(() => { /* fail-open — app is already mounted */ })
-    return
-  }
-
-  try {
-    if (magic) { try { await submitGateCode(magic) } catch {} }
-    const status = await fetchGateStatus()
-    if (status) setGateSeed(!status.gated)
-    if (!status || !status.gated || status.unlocked) {
-      // Gate was turned off → drop any leftover pass so it doesn't cause a wasted
-      // claim refetch on every boot.
-      if (status && !status.gated) clearGateToken()
-      mountApp(); return
-    }
-    mountLock(status)
-  } catch {
-    // Probe failed (timeout / network / 5xx). Fail open — unless an earlier boot
-    // confirmed the gate: then the lock, so a slow link never loops
-    // mount → 401 gated → reload → probe timeout → mount … (review 2026-09-27).
-    if (gateSeedIsLocked()) mountLock({ gated: true, unlocked: false })
-    else mountApp()
-  }
-}
-
 // ── Google OAuth return ──────────────────────────────────────────────
 // Exchange a single-use wk_code for the session bundle, persist it, then
 // reload so auth.js / getAppUserId() pick up the signed-in identity on a
@@ -709,42 +601,6 @@ async function bootGated() {
 // (web path only) runs on failure — and on success when the browser blocks
 // site storage, where a reload would come back signed OUT because the session
 // only exists in memory (taswikpro 0902: two Google round-trips, both "failed").
-function exchangeWkCode(code, continueBoot) {
-  const API_BASE = import.meta.env.VITE_API_BASE || ''
-  // The one first-screen-blocking request outside lib/: give it a deadline too
-  // (a stalled exchange used to hold the splash for good — review 2026-09-27).
-  sdkFetch(`${API_BASE}/api/auth/exchange-code`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code }),
-  }, { timeoutMs: 15_000, route: 'auth/exchange-code' })
-    .then((res) => (res.ok ? res.json() : Promise.reject(new Error('exchange failed'))))
-    .then(({ token, supabaseToken, user }) => {
-      // Data written on this device before signing in stays with the device
-      // (ran 0928: by design) — the `__whacka_migration_pending` flag once
-      // written here was read by nothing and is gone (2026-09-28).
-      try {
-        storeSet('__whacka_auth_token', token)
-        storeSet('__whacka_auth_user', JSON.stringify(user))
-      } catch { /* ignore */ }
-      if (supabaseToken) setSupabaseToken(supabaseToken)
-      if (storageDenied() && typeof continueBoot === 'function') {
-        // Adopt the in-memory session and boot in place. Dynamic import: apps
-        // that never touch auth don't pay for the modal bundle on this rare path.
-        import('./lib/auth')
-          .then(({ adoptSession }) => adoptSession(user || null))
-          .catch(() => {})
-          .finally(continueBoot)
-        return
-      }
-      window.location.reload()
-    })
-    .catch((err) => {
-      console.error('[auth] Google sign-in exchange failed:', err)
-      if (typeof continueBoot === 'function') continueBoot()
-    })
-}
-
 // /auth/app-callback lands here with `#wk_code=<one-time>&wk_to=<page>` (or
 // `?wk_auth_error=1#wk_to=<page>` when the sign-in failed). The shell
 // (index.html) consumes that fragment BEFORE any module evaluates — stashes
@@ -754,18 +610,4 @@ function exchangeWkCode(code, continueBoot) {
 // mount on failure, boots on that page instead of the app root. The fragment
 // fallback below covers a shell that predates the stash (same order: restore
 // FIRST — root-anchored by construction, so it only rewrites the bar).
-;(function handleOAuthReturn() {
-  let code = null
-  try {
-    const stashed = window.__wkOAuth
-    const ret = stashed || parseOAuthReturnHash(location.hash)
-    if (stashed || ret.matched) {
-      code = ret.code || null
-      if (!stashed) history.replaceState(null, '', ret.to || (location.pathname + location.search))
-      try { delete window.__wkOAuth } catch { /* ignore */ }
-    }
-  } catch { /* ignore */ }
-
-  if (!code) { bootGated(); return }
-  exchangeWkCode(code, bootGated)
-})()
+mountApp()

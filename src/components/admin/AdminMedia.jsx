@@ -11,8 +11,7 @@ import {
   Link2,
   Trash2,
 } from 'lucide-react'
-import { db } from '../../lib/db'
-import { storage } from '../../lib/storage'
+import { projectData } from '../../lib/project-data'
 import { useLiveShared } from '../../lib/useLive'
 import { usePhases } from '../../hooks/useData'
 import { num, sortPhasesDesc } from '../../format'
@@ -66,7 +65,7 @@ export default function AdminMedia() {
     const failed = []
     for (const file of list) {
       try {
-        const { url } = await storage.upload(file, file.name)
+        const { url } = await projectData.upload(file, file.name)
         added.push({
           key: `${url}-${Math.random().toString(36).slice(2, 7)}`,
           url,
@@ -118,7 +117,7 @@ export default function AdminMedia() {
         sort_order: base + i + 1,
       }))
       for (let i = 0; i < rows.length; i += 500) {
-        await db.insertManyShared('media', rows.slice(i, i + 500))
+        await projectData.insertMany('media', rows.slice(i, i + 500))
       }
       const imgs = rows.filter((r) => r.media_type === 'image').length
       setMsg({
@@ -149,7 +148,7 @@ export default function AdminMedia() {
       const base = form.phase_id
         ? media.filter((m) => m.phase_id === form.phase_id).length
         : media.filter((m) => !m.phase_id).length
-      await db.insertShared('media', {
+      await projectData.insert('media', {
         phase_id: form.phase_id,
         media_type: 'video_url',
         url: form.url.trim(),
@@ -173,7 +172,7 @@ export default function AdminMedia() {
   }
   const saveEdit = async (m) => {
     try {
-      await db.updateShared('media', m.id, { caption: editCap.trim() })
+      await projectData.update('media', m.id, { caption: editCap.trim() })
       setEditId(null)
       setMsg({ kind: 'ok', text: 'تم تحديث الشرح.' })
     } catch (err) {
@@ -184,7 +183,7 @@ export default function AdminMedia() {
   const remove = async (m) => {
     if (!window.confirm('حذف هذه الوسائط من المكتبة؟')) return
     try {
-      await db.deleteShared('media', m.id)
+      await projectData.delete('media', m.id)
       setMsg({ kind: 'ok', text: 'تم حذف الوسائط.' })
     } catch (err) {
       setMsg({ kind: 'error', text: err?.message || 'تعفّل الحذف.' })

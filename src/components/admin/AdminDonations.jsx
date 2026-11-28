@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Plus, Trash2, Package } from 'lucide-react'
-import { db } from '../../lib/db'
+import { projectData } from '../../lib/project-data'
 import { useLiveShared } from '../../lib/useLive'
 import { usePhases } from '../../hooks/useData'
 import {
@@ -93,7 +93,7 @@ export default function AdminDonations() {
               ? 'فاعلة خير'
               : `عن طريق الأخ ${form.via_name.trim()}`
 
-      await db.insertShared('donations', {
+      await projectData.insert('donations', {
         display_mode: mode,
         donor_name: donorName,
         via_name: mode === 'via' ? form.via_name.trim() : '',
@@ -117,7 +117,7 @@ export default function AdminDonations() {
   const remove = async (id) => {
     if (!window.confirm('سيتم حذف هذا التبرع نهائياً من السجل. متابعة؟')) return
     try {
-      await db.deleteShared('donations', id)
+      await projectData.delete('donations', id)
       setMsg({ kind: 'ok', text: 'تم حذف التبرع.' })
     } catch (err) {
       setMsg({ kind: 'error', text: err?.message || 'تعفّل الحذف.' })

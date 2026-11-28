@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Upload, FileSpreadsheet, CheckCircle2, X, AlertTriangle, Layers } from 'lucide-react'
 import { readSpreadsheet } from '../../lib/spreadsheet'
-import { db } from '../../lib/db'
+import { projectData } from '../../lib/project-data'
 import { displayNameFull, inKindText, money, num, ordinal, sortPhasesDesc, todayISO } from '../../format'
 import { AdminCard, Field, Notice } from './ui'
 
@@ -311,7 +311,7 @@ export default function AdminDonationImport({ phases = [], onImported }) {
         phaseOverride ? { ...r, phase_id: phaseOverride } : r,
       )
       for (let i = 0; i < rows.length; i += 500) {
-        await db.insertManyShared('donations', rows.slice(i, i + 500))
+        await projectData.insertMany('donations', rows.slice(i, i + 500))
       }
       const phaseRow = phases.find((p) => p.id === phaseOverride)
       setMsg({

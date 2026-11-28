@@ -1,25 +1,18 @@
 # Sabil Al-Khair - Kahlan سبيل الخير-كحلا…
 
-The complete source code of this Whacka app, downloaded on 2026-11-27.
-Nothing is taken out: your own files exactly as they are, and the Whacka platform code
-the app is built with, the same files Whacka uses when it publishes it.
+## Supabase setup
 
-## What is inside
+1. Copy `.env.example` to `.env` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from the Supabase project API settings.
+2. Run `supabase/setup.sql` in the Supabase SQL editor. It creates the six tables (`donations`, `phases`, `news`, `media`, `settings`, `ticker`), enables public reads and Realtime change events, and applies admin-only write and upload policies.
+4. Create an admin user in Supabase Auth, then set its `app_metadata.role` to `admin` using the SQL example at the bottom of `supabase/setup.sql`. Sign out and back in so the role is included in the access token.
+5. Ensure data and existing image objects have been imported to Supabase. Legacy Whacka image URLs are rewritten to the configured Supabase host; the objects themselves must exist in the `app-images` bucket.
 
-- `src/`: your app's own code (`src/App.jsx`, pages, components, hooks and the rest).
-- `src/lib/`: the Whacka library the app uses for data, sign-in, files, AI, payments,
-  push messages and more.
-- `src/main.jsx` and `index.html`: how the app starts.
-- `package.json`, `package-lock.json`, `vite.config.js`, `tailwind.config.js`,
-  `postcss.config.js`: the build setup. `npm ci` then `npm run build` builds it.
-- `.env.example`: the settings Whacka's build gives the app.
+The public site reads directly from Supabase. The `#/admin` screen signs in with Supabase Auth, and database RLS is the security boundary for writes. Never put a `service_role` key in a browser environment file.
 
-## Will it run somewhere else?
+## Local data export
 
-This code calls Whacka's servers for its data, sign-in, files, AI and payments.
-Those servers stop on December 16, 2026, so after that the app will not run as it is.
-The complete code, together with your data, is enough for a developer or another AI
-tool to rebuild the app on another service.
+The original export's `data/`, `files/`, and `people/` folders contain donor, account, and stored-file records. They are intentionally excluded from this public source repository. Import those local files into Supabase using a private transfer before relying on the live app, and do not publish them.
 
-Your records and stored files are not in this download. To get everything, open the
-App tab, then Developer, and choose Download everything.
+## Build
+
+Run `npm ci`, then `npm run build` from this folder.
