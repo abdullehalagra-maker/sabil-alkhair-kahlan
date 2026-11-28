@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react'
 import { db } from './db'
+import { selectProjectTable, subscribeProjectTable } from './project-data'
 import { LIST_DEFAULT_LIMIT } from './_list-limit'
 import { onRealtimeResync } from './_realtime-share'
 import { onIdentityChange, identityEpoch } from './_identity-change'
@@ -214,8 +215,12 @@ function createLiveHook(selectFn, subscribeFn, shared) {
  *   // orders[i].customer — and a change to that customer re-reads the list
  */
 export const useLiveShared = createLiveHook(
-  (c, f, o) => db.selectShared(c, f, o),
-  (c, cb) => db.subscribeShared(c, cb),
+  (c, f, o) => ['donations', 'phases', 'news', 'media', 'settings', 'ticker'].includes(c)
+    ? selectProjectTable(c, f, o)
+    : db.selectShared(c, f, o),
+  (c, cb) => ['donations', 'phases', 'news', 'media', 'settings', 'ticker'].includes(c)
+    ? subscribeProjectTable(c, cb)
+    : db.subscribeShared(c, cb),
   true,
 )
 
