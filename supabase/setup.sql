@@ -10,6 +10,7 @@ grant execute on function public.is_project_admin() to authenticated;
 
 create table if not exists public.donations (
   id text primary key default gen_random_uuid()::text,
+  data jsonb not null default '{}'::jsonb,
   display_mode text not null default 'name',
   donor_name text not null default '',
   via_name text not null default '',
@@ -26,6 +27,7 @@ create table if not exists public.donations (
 
 create table if not exists public.phases (
   id text primary key default gen_random_uuid()::text,
+  data jsonb not null default '{}'::jsonb,
   seq text,
   title text not null default '',
   description text not null default '',
@@ -43,6 +45,7 @@ create table if not exists public.phases (
 
 create table if not exists public.news (
   id text primary key default gen_random_uuid()::text,
+  data jsonb not null default '{}'::jsonb,
   title text not null default '',
   content text not null default '',
   category text not null default 'news',
@@ -54,6 +57,7 @@ create table if not exists public.news (
 
 create table if not exists public.media (
   id text primary key default gen_random_uuid()::text,
+  data jsonb not null default '{}'::jsonb,
   url text not null default '',
   credit text not null default '',
   caption text not null default '',
@@ -66,6 +70,7 @@ create table if not exists public.media (
 
 create table if not exists public.settings (
   id text primary key default 'transfer',
+  data jsonb not null default '{}'::jsonb,
   sar_rate numeric not null default 145,
   accounts jsonb not null default '[]'::jsonb,
   notes text not null default '',
@@ -76,6 +81,7 @@ create table if not exists public.settings (
 
 create table if not exists public.ticker (
   id text primary key default gen_random_uuid()::text,
+  data jsonb not null default '{}'::jsonb,
   text text not null default '',
   badge text not null default 'news',
   active boolean not null default true,
@@ -88,18 +94,195 @@ do $$
 declare
   table_name text;
 begin
-  foreach table_name in array array['donations', 'phases', 'news', 'media', 'settings', 'ticker'] loop
-    execute format('alter table public.%I enable row level security', table_name);
-    execute format('drop policy if exists project_public_read on public.%I', table_name);
-    execute format('create policy project_public_read on public.%I for select to anon, authenticated using (true)', table_name);
-    execute format('drop policy if exists project_admin_write on public.%I', table_name);
-    execute format('create policy project_admin_write on public.%I for all to authenticated using (public.is_project_admin()) with check (public.is_project_admin())', table_name);
+  foreach table_name in array array['donations', 'media', 'news', 'phases', 'settings', 'stages', 'ticker'] loop
+    if to_regclass(format('public.%I', table_name)) is not null then
+      execute format(
+        'alter table public.%I add column if not exists data jsonb not null default %L::jsonb',
+        table_name,
+        '{}'
+      );
+    end if;
+  end loop;
+end
+$$;
+
+create or replace function public.project_save(p_table text, p_records jsonb, p_mode text default 'upsert')
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+declare
+  input_row jsonb;
+  known_fields jsonb;
+  extra_fields jsonb;
+  record_data jsonb;
+  record_payload jsonb;
+  column_names text;
+  selected_values text;
+  insert_updates text;
+  update_assignments text;
+  query_text text;
+  saved_row jsonb;
+  saved_rows jsonb := '[]'::jsonb;
+begin
+  if p_table is null or p_table not in ('donations', 'media', 'news', 'phases', 'settings', 'stages', 'ticker') then
+    raise exception 'Unsupported project table: %', p_table;
+  end if;
+  if p_mode is null or p_mode not in ('insert', 'update', 'upsert') then
+    raise exception 'Unsupported project save mode: %', p_mode;
+  end if;
+  if p_records is null or jsonb_typeof(p_records) not in ('array', 'object') then
+    raise exception 'Project records must be a JSON object or array of objects';
+  end if;
+  if to_regclass(format('public.%I', p_table)) is null then
+    raise exception 'Project table does not exist: %', p_table;
+  end if;
+
+  for input_row in
+    select value
+    from jsonb_array_elements(
+      case jsonb_typeof(p_records)
+        when 'array' then p_records
+        else jsonb_build_array(p_records)
+      end
+    ) as records(value)
+  loop
+      if jsonb_typeof(input_row) <> 'object' then
+        raise exception 'Each project record must be a JSON object';
+      end if;
+      if p_mode = 'update' and not (input_row ? 'id') then
+        raise exception 'Project updates require an id';
+      end if;
+
+      select coalesce(jsonb_object_agg(fields.key, fields.value), '{}'::jsonb)
+      into known_fields
+      from jsonb_each(input_row) as fields(key, value)
+      where fields.key <> 'data'
+        and exists (
+          select 1
+          from information_schema.columns as schema_columns
+          where schema_columns.table_schema = 'public'
+            and schema_columns.table_name = p_table
+            and schema_columns.column_name = fields.key
+        );
+
+      select coalesce(jsonb_object_agg(fields.key, fields.value), '{}'::jsonb)
+      into extra_fields
+      from jsonb_each(input_row) as fields(key, value)
+      where fields.key <> 'data'
+        and not exists (
+          select 1
+          from information_schema.columns as schema_columns
+          where schema_columns.table_schema = 'public'
+            and schema_columns.table_name = p_table
+            and schema_columns.column_name = fields.key
+        );
+
+      if not exists (
+        select 1
+        from information_schema.columns as schema_columns
+        where schema_columns.table_schema = 'public'
+          and schema_columns.table_name = p_table
+          and schema_columns.column_name = 'data'
+      ) then
+        raise exception 'Project table % is missing the data column; run setup.sql first', p_table;
+      end if;
+
+      record_data := case
+        when jsonb_typeof(input_row -> 'data') = 'object' then input_row -> 'data'
+        else '{}'::jsonb
+      end || extra_fields;
+      record_payload := known_fields || jsonb_build_object('data', record_data);
+
+      select
+        string_agg(format('%I', schema_columns.column_name), ', ' order by schema_columns.ordinal_position),
+        string_agg(format('incoming.%I', schema_columns.column_name), ', ' order by schema_columns.ordinal_position),
+        string_agg(
+          case
+            when schema_columns.column_name = 'data'
+              then format('data = coalesce(saved.data, %L::jsonb) || excluded.data', '{}')
+            else format('%I = excluded.%I', schema_columns.column_name, schema_columns.column_name)
+          end,
+          ', ' order by schema_columns.ordinal_position
+        ) filter (where schema_columns.column_name <> 'id'),
+        string_agg(
+          case
+            when schema_columns.column_name = 'data'
+              then format('data = coalesce(saved.data, %L::jsonb) || incoming.data', '{}')
+            else format('%I = incoming.%I', schema_columns.column_name, schema_columns.column_name)
+          end,
+          ', ' order by schema_columns.ordinal_position
+        ) filter (where schema_columns.column_name <> 'id')
+      into column_names, selected_values, insert_updates, update_assignments
+      from information_schema.columns as schema_columns
+      where schema_columns.table_schema = 'public'
+        and schema_columns.table_name = p_table
+        and (
+          schema_columns.column_name = 'data'
+          or record_payload ? schema_columns.column_name
+        );
+
+      if p_mode = 'update' then
+        query_text := format(
+          'update public.%I as saved set %s from jsonb_populate_record(null::public.%I, $1) as incoming where saved.id = incoming.id returning to_jsonb(saved)',
+          p_table,
+          update_assignments,
+          p_table
+        );
+      else
+        query_text := format(
+          'insert into public.%I as saved (%s) select %s from jsonb_populate_record(null::public.%I, $1) as incoming%s returning to_jsonb(saved)',
+          p_table,
+          column_names,
+          selected_values,
+          p_table,
+          case
+            when p_mode = 'upsert'
+              then format(' on conflict (id) do update set %s', insert_updates)
+            else ''
+          end
+        );
+      end if;
+
+      execute query_text into saved_row using record_payload;
+      saved_rows := saved_rows || jsonb_build_array(saved_row);
+  end loop;
+
+  return saved_rows;
+end
+$$;
+
+revoke all on function public.project_save(text, jsonb, text) from public;
+grant execute on function public.project_save(text, jsonb, text) to authenticated;
+
+do $$
+declare
+  table_name text;
+begin
+  foreach table_name in array array['donations', 'phases', 'news', 'media', 'settings', 'stages', 'ticker'] loop
+    if to_regclass(format('public.%I', table_name)) is not null then
+      execute format('alter table public.%I enable row level security', table_name);
+      execute format('drop policy if exists project_public_read on public.%I', table_name);
+      execute format('create policy project_public_read on public.%I for select to anon, authenticated using (true)', table_name);
+      execute format('drop policy if exists project_admin_write on public.%I', table_name);
+      execute format('create policy project_admin_write on public.%I for all to authenticated using (public.is_project_admin()) with check (public.is_project_admin())', table_name);
+    end if;
   end loop;
 end
 $$;
 
 grant select on public.donations, public.phases, public.news, public.media, public.settings, public.ticker to anon, authenticated;
 grant insert, update, delete on public.donations, public.phases, public.news, public.media, public.settings, public.ticker to authenticated;
+
+do $$
+begin
+  if to_regclass('public.stages') is not null then
+    execute 'grant select on public.stages to anon, authenticated';
+    execute 'grant insert, update, delete on public.stages to authenticated';
+  end if;
+end
+$$;
 
 insert into storage.buckets (id, name, public)
 values ('app-images', 'app-images', true)
@@ -130,8 +313,8 @@ do $$
 declare
   table_name text;
 begin
-  foreach table_name in array array['donations', 'phases', 'news', 'media', 'settings', 'ticker'] loop
-    if not exists (
+  foreach table_name in array array['donations', 'phases', 'news', 'media', 'settings', 'stages', 'ticker'] loop
+    if to_regclass(format('public.%I', table_name)) is not null and not exists (
       select 1
       from pg_publication_tables
       where pubname = 'supabase_realtime'
@@ -143,6 +326,8 @@ begin
   end loop;
 end
 $$;
+
+notify pgrst, 'reload schema';
 
 -- After creating the Supabase Auth user, replace the email and run this as a project administrator:
 -- update auth.users

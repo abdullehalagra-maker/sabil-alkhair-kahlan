@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 
-const TABLES = new Set(['donations', 'phases', 'news', 'media', 'settings', 'ticker'])
+const TABLES = new Set(['donations', 'media', 'news', 'phases', 'settings', 'stages', 'ticker'])
 const PAGE_SIZE = 1000
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -43,14 +43,10 @@ function normalizeNewsImageUrl(url) {
 }
 
 export function normalizeNewsItem(item = {}) {
-  const data = item.data && typeof item.data === 'object' && !Array.isArray(item.data)
-    ? item.data
-    : {}
-  const read = (key) => data[key] !== undefined && data[key] !== null && data[key] !== ''
-    ? data[key]
-    : item[key]
+  const merged = mergeProjectRow(item)
+  const read = (key) => isNonEmpty(merged.data?.[key]) ? merged.data[key] : merged[key]
   const category = normalizeNewsCategory(read('category'))
-  const peopleSource = data.people_photos !== undefined ? data.people_photos : item.people_photos
+  const peopleSource = read('people_photos')
   let peoplePhotos = Array.isArray(peopleSource)
     ? peopleSource.map((photo) => {
         const person = typeof photo === 'string' ? { image: photo } : photo || {}
@@ -61,12 +57,11 @@ export function normalizeNewsItem(item = {}) {
         }
       })
     : []
-  const imageArrays = [data.images, item.images]
-  let images = imageArrays.find((value) =>
-    Array.isArray(value) && value.some((url) => typeof url === 'string' && url.trim()),
-  )?.filter((url) => typeof url === 'string' && url.trim()) || []
+  let images = Array.isArray(read('images'))
+    ? read('images').filter((url) => typeof url === 'string' && url.trim())
+    : []
   images = images.map(normalizeNewsImageUrl)
-  const legacyImage = [data.image_url, data.image, item.image_url, item.image]
+  const legacyImage = [read('image_url'), read('image')]
     .find((url) => typeof url === 'string' && url.trim())
   const normalizedLegacyImage = normalizeNewsImageUrl(legacyImage)
   if (!images.length && normalizedLegacyImage && !peoplePhotos.some((photo) => photo.image === normalizedLegacyImage)) {
@@ -77,12 +72,11 @@ export function normalizeNewsItem(item = {}) {
     images = []
   }
   const imageUrl = images[0] || normalizedLegacyImage || peoplePhotos[0]?.image || ''
-  const metadata = { ...item }
+  const metadata = { ...merged }
   delete metadata.data
   return {
     ...metadata,
-    ...data,
-    id: metadata.id ?? data.id,
+    id: metadata.id,
     title: read('title') || '',
     content: read('content') || '',
     date: read('date') || '',
@@ -94,24 +88,46 @@ export function normalizeNewsItem(item = {}) {
   }
 }
 
+function isNonEmpty(value) {
+  if (value === undefined || value === null) return false
+  if (typeof value === 'string') return value.trim() !== ''
+  if (Array.isArray(value)) return value.length > 0
+  if (typeof value === 'object') return Object.keys(value).length > 0
+  return true
+}
+
+function mergeProjectRow(row = {}) {
+  const data = row.data && typeof row.data === 'object' && !Array.isArray(row.data)
+    ? row.data
+    : {}
+  const columns = { ...row }
+  delete columns.data
+  const merged = { ...data }
+  for (const [key, value] of Object.entries(columns)) {
+    if (isNonEmpty(value) || !Object.prototype.hasOwnProperty.call(data, key)) {
+      merged[key] = value
+    }
+  }
+  return { ...merged, data }
+}
+
+export function normalizeProjectRow(row = {}) {
+  const normalized = mergeProjectRow(row)
+  if (normalized.created_at && !normalized.createdAt) normalized.createdAt = normalized.created_at
+  if (normalized.updated_at && !normalized.updatedAt) normalized.updatedAt = normalized.updated_at
+  for (const key of ['url', 'image_url']) {
+    if (typeof normalized[key] === 'string' && normalized[key].startsWith('https://api.whacka.app/storage/v1/object/public/')) {
+      normalized[key] = `${supabaseUrl}${normalized[key].slice('https://api.whacka.app'.length)}`
+    }
+  }
+  return normalized
+}
+
 function normalizeRows(rows, table) {
   return (rows || []).map((row) => {
-    const hasData = row.data && typeof row.data === 'object' && !Array.isArray(row.data)
-    const { data, ...metadata } = row
-    const normalized = hasData
-      ? table === 'news'
-        ? { ...metadata, data, id: metadata.id ?? data.id }
-        : { ...data, ...metadata }
-      : { ...row }
-    if (normalized.created_at && !normalized.createdAt) normalized.createdAt = normalized.created_at
-    if (normalized.updated_at && !normalized.updatedAt) normalized.updatedAt = normalized.updated_at
+    const normalized = normalizeProjectRow(row)
     if (table === 'news') {
       return normalizeNewsItem(normalized)
-    }
-    for (const key of ['url', 'image_url']) {
-      if (typeof normalized[key] === 'string' && normalized[key].startsWith('https://api.whacka.app/storage/v1/object/public/')) {
-        normalized[key] = `${supabaseUrl}${normalized[key].slice('https://api.whacka.app'.length)}`
-      }
     }
     return normalized
   })
@@ -187,7 +203,11 @@ export async function insertProjectRows(table, rows) {
   const client = requireClient(table)
   const list = Array.isArray(rows) ? rows : [rows]
   for (let offset = 0; offset < list.length; offset += 500) {
-    const { error } = await client.from(table).insert(list.slice(offset, offset + 500))
+    const { error } = await client.rpc('project_save', {
+      p_table: table,
+      p_records: list.slice(offset, offset + 500),
+      p_mode: 'insert',
+    })
     if (error) throw error
   }
   notifyLocal(table, { eventType: 'INSERT' })
@@ -195,9 +215,15 @@ export async function insertProjectRows(table, rows) {
 
 export async function updateProjectRow(table, id, patch) {
   const client = requireClient(table)
-  const { data, error } = await client.from(table).update(patch).eq('id', id).select('id')
+  const { data, error } = await client.rpc('project_save', {
+    p_table: table,
+    p_records: [{ ...patch, id }],
+    p_mode: 'update',
+  })
   if (error) throw error
-  if (!data?.length) throw new Error('لم يتم تعديل السجل. تحقق من الصلاحية ومعرّف السجل.')
+  if (!Array.isArray(data) || !data.length || !data[0]) {
+    throw new Error('لم يتم تعديل السجل. تحقق من الصلاحية ومعرّف السجل.')
+  }
   notifyLocal(table, { eventType: 'UPDATE', id })
 }
 
@@ -211,7 +237,11 @@ export async function deleteProjectRow(table, id) {
 
 export async function upsertProjectRow(table, row, id) {
   const client = requireClient(table)
-  const { error } = await client.from(table).upsert({ ...row, id }, { onConflict: 'id' })
+  const { error } = await client.rpc('project_save', {
+    p_table: table,
+    p_records: [{ ...row, id }],
+    p_mode: 'upsert',
+  })
   if (error) throw error
   notifyLocal(table, { eventType: 'UPSERT', id })
 }
