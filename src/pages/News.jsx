@@ -3,7 +3,7 @@ import { useLiveShared } from '../lib/useLive'
 import { Newspaper, FolderKanban, X, CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
 import { fmtDate } from '../format'
 import SafeImage from '../components/SafeImage'
-import { getNewsImages } from '../lib/project-data'
+import { normalizeNewsItem } from '../lib/project-data'
 
 const TABS = [
   { key: 'all', label: 'الكل', icon: Newspaper },
@@ -14,7 +14,7 @@ const TABS = [
 
 export default function NewsPage() {
   const { data, loading } = useLiveShared('news', { order: '-date' })
-  const items = data || []
+  const items = (data || []).map(normalizeNewsItem)
   const [tab, setTab] = useState('all')
   const [active, setActive] = useState(null)
   const [activeImage, setActiveImage] = useState(0)
@@ -23,7 +23,7 @@ export default function NewsPage() {
     () => (tab === 'all' ? items : items.filter((n) => n.category === tab)),
     [items, tab],
   )
-  const activeImages = active ? getNewsImages(active) : []
+  const activeImages = active?.images || []
 
   return (
     <div className="max-w-[1400px] mx-auto w-full px-4 md:px-8 py-6 md:py-10 pb-28 md:pb-12">
@@ -81,18 +81,18 @@ export default function NewsPage() {
               className="card overflow-hidden text-right hover:border-sky-300 hover:shadow-lg hover:-translate-y-0.5 transition-all rise"
               style={{ animationDelay: `${i * 60}ms` }}
             >
-              {getNewsImages(n).length > 0 && (
+              {n.cover_image && (
                 <SafeImage
-                  src={getNewsImages(n)[0]}
+                  src={n.cover_image}
                   alt={n.title}
                   wrapperClassName="aspect-[16/9]"
                   className="w-full h-full object-cover"
                   fallbackText={n.title}
                 />
               )}
-              {getNewsImages(n).length > 1 && (
+              {n.images.length > 1 && (
                 <div className="flex gap-1.5 px-3 pt-2">
-                  {getNewsImages(n).slice(1).map((url, imageIndex) => (
+                  {n.images.slice(1).map((url, imageIndex) => (
                     <SafeImage
                       key={`${url}-${imageIndex}`}
                       src={url}
@@ -202,6 +202,28 @@ export default function NewsPage() {
                     </button>
                   ))}
                 </div>
+              )}
+              {active.people_photos.length > 0 && (
+                <section className="mt-4">
+                  <h3 className="text-sm font-bold text-slate-800 mb-3">صور الأشخاص</h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {active.people_photos.map((person, index) => (
+                      <figure key={`${person.image || 'person'}-${index}`} className="min-w-0">
+                        {person.image && (
+                          <SafeImage
+                            src={person.image}
+                            alt={person.name || `صورة الشخص ${index + 1}`}
+                            wrapperClassName="aspect-square rounded-xl border border-slate-200"
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                        <figcaption className="mt-1.5 text-center text-sm font-bold text-slate-800 break-words">
+                          {person.name || 'الاسم غير متوفر'}
+                        </figcaption>
+                      </figure>
+                    ))}
+                  </div>
+                </section>
               )}
               <div className="flex items-center gap-2 text-[11px] font-bold">
                 <span

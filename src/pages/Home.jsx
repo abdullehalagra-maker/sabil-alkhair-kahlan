@@ -33,7 +33,7 @@ import ProgressBar from '../components/ProgressBar'
 import StatusBadge from '../components/StatusBadge'
 import SafeImage from '../components/SafeImage'
 import NewsTicker from '../components/NewsTicker'
-import { getNewsImages } from '../lib/project-data'
+import { normalizeNewsItem } from '../lib/project-data'
 
 const HERO_IMG =
   'https://api.whacka.app/storage/v1/object/public/app-images/11c72e1d-54bb-4024-9ff2-0bf044b100b8/71968deb-30e9-4619-b2e5-9581c401038f.jpg'
@@ -67,7 +67,7 @@ export default function HomePage({ onDonate }) {
   const totals = useTotals()
   const settings = useSettings()
   const { data: newsData } = useLiveShared('news', { order: '-date', limit: 3 })
-  const news = newsData || []
+  const news = (newsData || []).map(normalizeNewsItem)
   const { data: mediaData } = useLiveShared('media', { order: 'sort_order' })
   const media = mediaData || []
 
@@ -353,18 +353,18 @@ export default function HomePage({ onDonate }) {
               className="card overflow-hidden hover:border-sky-300 hover:shadow-lg transition-all rise"
               style={{ animationDelay: `${i * 70}ms` }}
             >
-              {getNewsImages(n).length > 0 && (
+              {n.cover_image && (
                 <SafeImage
-                  src={getNewsImages(n)[0]}
+                  src={n.cover_image}
                   alt={n.title}
                   wrapperClassName="aspect-[16/9]"
                   className="w-full h-full object-cover"
                   fallbackText={n.title}
                 />
               )}
-              {getNewsImages(n).length > 1 && (
+              {n.images.length > 1 && (
                 <div className="flex gap-1.5 px-3 pt-2">
-                  {getNewsImages(n).slice(1).map((url, imageIndex) => (
+                  {n.images.slice(1).map((url, imageIndex) => (
                     <SafeImage
                       key={`${url}-${imageIndex}`}
                       src={url}

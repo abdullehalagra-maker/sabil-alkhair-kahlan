@@ -36,18 +36,62 @@ export function normalizeNewsCategory(value) {
   return 'news'
 }
 
-export function getNewsImages(item) {
-  const data = item?.data && typeof item.data === 'object' && !Array.isArray(item.data)
+function normalizeNewsImageUrl(url) {
+  return typeof url === 'string' && url.startsWith('https://api.whacka.app/storage/v1/object/public/')
+    ? `${supabaseUrl}${url.slice('https://api.whacka.app'.length)}`
+    : url
+}
+
+export function normalizeNewsItem(item = {}) {
+  const data = item.data && typeof item.data === 'object' && !Array.isArray(item.data)
     ? item.data
     : {}
-  const imageArrays = [data.images, item?.images]
-  const images = imageArrays.find((value) =>
+  const read = (key) => data[key] !== undefined && data[key] !== null && data[key] !== ''
+    ? data[key]
+    : item[key]
+  const category = normalizeNewsCategory(read('category'))
+  const peopleSource = data.people_photos !== undefined ? data.people_photos : item.people_photos
+  let peoplePhotos = Array.isArray(peopleSource)
+    ? peopleSource.map((photo) => {
+        const person = typeof photo === 'string' ? { image: photo } : photo || {}
+        return {
+          ...person,
+          image: normalizeNewsImageUrl(person.image || person.url || person.image_url || ''),
+          name: String(person.name || person.person_name || ''),
+        }
+      })
+    : []
+  const imageArrays = [data.images, item.images]
+  let images = imageArrays.find((value) =>
     Array.isArray(value) && value.some((url) => typeof url === 'string' && url.trim()),
   )?.filter((url) => typeof url === 'string' && url.trim()) || []
-  if (images.length) return images
-  const image = [data.image_url, data.image, item?.image_url, item?.image]
+  images = images.map(normalizeNewsImageUrl)
+  const legacyImage = [data.image_url, data.image, item.image_url, item.image]
     .find((url) => typeof url === 'string' && url.trim())
-  return image ? [image] : []
+  const normalizedLegacyImage = normalizeNewsImageUrl(legacyImage)
+  if (!images.length && normalizedLegacyImage && !peoplePhotos.some((photo) => photo.image === normalizedLegacyImage)) {
+    images = [normalizedLegacyImage]
+  }
+  if (images.length > 5 && (category === 'report' || images.length > 10)) {
+    peoplePhotos = [...peoplePhotos, ...images.map((image) => ({ image, name: '' }))]
+    images = []
+  }
+  const imageUrl = images[0] || normalizedLegacyImage || peoplePhotos[0]?.image || ''
+  const metadata = { ...item }
+  delete metadata.data
+  return {
+    ...metadata,
+    ...data,
+    id: metadata.id ?? data.id,
+    title: read('title') || '',
+    content: read('content') || '',
+    date: read('date') || '',
+    category,
+    images,
+    image_url: imageUrl,
+    cover_image: images[0] || peoplePhotos.find((photo) => photo.image)?.image || '',
+    people_photos: peoplePhotos,
+  }
 }
 
 function normalizeRows(rows, table) {
@@ -56,24 +100,18 @@ function normalizeRows(rows, table) {
     const { data, ...metadata } = row
     const normalized = hasData
       ? table === 'news'
-        ? { ...metadata, ...data, id: metadata.id ?? data.id }
+        ? { ...metadata, data, id: metadata.id ?? data.id }
         : { ...data, ...metadata }
       : { ...row }
     if (normalized.created_at && !normalized.createdAt) normalized.createdAt = normalized.created_at
     if (normalized.updated_at && !normalized.updatedAt) normalized.updatedAt = normalized.updated_at
-    for (const key of ['url', 'image_url', 'image']) {
+    if (table === 'news') {
+      return normalizeNewsItem(normalized)
+    }
+    for (const key of ['url', 'image_url']) {
       if (typeof normalized[key] === 'string' && normalized[key].startsWith('https://api.whacka.app/storage/v1/object/public/')) {
         normalized[key] = `${supabaseUrl}${normalized[key].slice('https://api.whacka.app'.length)}`
       }
-    }
-    if (table === 'news') {
-      normalized.images = getNewsImages(normalized).map((url) =>
-        url.startsWith('https://api.whacka.app/storage/v1/object/public/')
-          ? `${supabaseUrl}${url.slice('https://api.whacka.app'.length)}`
-          : url,
-      )
-      normalized.image_url = normalized.images[0] || ''
-      normalized.category = normalizeNewsCategory(normalized.category)
     }
     return normalized
   })
