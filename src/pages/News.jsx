@@ -23,6 +23,7 @@ export default function NewsPage() {
     () => (tab === 'all' ? items : items.filter((n) => n.category === tab)),
     [items, tab],
   )
+  const activeImages = active ? getNewsImages(active) : []
 
   return (
     <div className="max-w-[1400px] mx-auto w-full px-4 md:px-8 py-6 md:py-10 pb-28 md:pb-12">
@@ -80,13 +81,15 @@ export default function NewsPage() {
               className="card overflow-hidden text-right hover:border-sky-300 hover:shadow-lg hover:-translate-y-0.5 transition-all rise"
               style={{ animationDelay: `${i * 60}ms` }}
             >
-              <SafeImage
-                src={getNewsImages(n)[0]}
-                alt={n.title}
-                wrapperClassName="aspect-[16/9]"
-                className="w-full h-full object-cover"
-                fallbackText={n.title}
-              />
+              {getNewsImages(n).length > 0 && (
+                <SafeImage
+                  src={getNewsImages(n)[0]}
+                  alt={n.title}
+                  wrapperClassName="aspect-[16/9]"
+                  className="w-full h-full object-cover"
+                  fallbackText={n.title}
+                />
+              )}
               {getNewsImages(n).length > 1 && (
                 <div className="flex gap-1.5 px-3 pt-2">
                   {getNewsImages(n).slice(1).map((url, imageIndex) => (
@@ -141,47 +144,49 @@ export default function NewsPage() {
             style={{ maxHeight: 'calc(var(--visual-height, 100dvh) - 1.5rem)' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="relative">
-              <SafeImage
-                src={getNewsImages(active)[activeImage]}
-                alt={active.title}
-                wrapperClassName="aspect-[16/9]"
-                className="w-full h-full object-cover"
-                fallbackText={active.title}
-              />
-              {getNewsImages(active).length > 1 && (
+            <div className={activeImages.length ? 'relative' : 'flex justify-end p-3'}>
+              {activeImages.length > 0 && (
+                <SafeImage
+                  src={activeImages[activeImage]}
+                  alt={active.title}
+                  wrapperClassName="aspect-[16/9]"
+                  className="w-full h-full object-cover"
+                  fallbackText={active.title}
+                />
+              )}
+              {activeImages.length > 1 && (
                 <>
                   <button
-                    onClick={() => setActiveImage((index) => (index + getNewsImages(active).length - 1) % getNewsImages(active).length)}
+                    onClick={() => setActiveImage((index) => (index + activeImages.length - 1) % activeImages.length)}
                     className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-slate-700 flex items-center justify-center shadow"
                     aria-label="الصورة السابقة"
                   >
                     <ChevronRight size={20} />
                   </button>
                   <button
-                    onClick={() => setActiveImage((index) => (index + 1) % getNewsImages(active).length)}
+                    onClick={() => setActiveImage((index) => (index + 1) % activeImages.length)}
                     className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-slate-700 flex items-center justify-center shadow"
                     aria-label="الصورة التالية"
                   >
                     <ChevronLeft size={20} />
                   </button>
                   <div className="absolute bottom-3 right-1/2 translate-x-1/2 rounded-full bg-slate-900/70 px-2.5 py-1 text-[10px] font-bold text-white">
-                    {activeImage + 1} / {getNewsImages(active).length}
+                    {activeImage + 1} / {activeImages.length}
                   </div>
                 </>
               )}
               <button
                 onClick={() => setActive(null)}
-                className="absolute top-3 left-3 w-10 h-10 rounded-full bg-white/90 text-slate-700 flex items-center justify-center hover:bg-white shadow"
+                className={`${activeImages.length ? 'absolute top-3 left-3' : ''} w-10 h-10 rounded-full bg-white/90 text-slate-700 flex items-center justify-center hover:bg-white shadow`}
                 aria-label="إغلاق"
               >
                 <X size={18} />
               </button>
             </div>
             <div className="p-5 md:p-6">
-              {getNewsImages(active).length > 1 && (
+              {activeImages.length > 1 && (
                 <div className="flex gap-2 overflow-x-auto pb-2 mb-3">
-                  {getNewsImages(active).map((url, index) => (
+                  {activeImages.map((url, index) => (
                     <button
                       key={`${url}-${index}`}
                       onClick={() => setActiveImage(index)}

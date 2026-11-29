@@ -90,6 +90,7 @@ export default function AdminNews() {
       content: form.content.trim(),
       category: form.category,
       images: form.images,
+      image_url: form.images[0],
       date: form.date || todayISO(),
     }
     try {
@@ -247,12 +248,14 @@ export default function AdminNews() {
         <div className="space-y-2">
           {items.map((n) => (
             <div key={n.id} className="card-flat p-2.5 flex items-center gap-3 bg-white">
-              <SafeImage
-                src={getNewsImages(n)[0]}
-                alt={n.title}
-                wrapperClassName="w-14 h-11 rounded-lg shrink-0"
-                className="w-full h-full object-cover"
-              />
+              {getNewsImages(n).length > 0 && (
+                <SafeImage
+                  src={getNewsImages(n)[0]}
+                  alt={n.title}
+                  wrapperClassName="w-14 h-11 rounded-lg shrink-0"
+                  className="w-full h-full object-cover"
+                />
+              )}
               <div className="flex-1 min-w-0">
                 <div className="text-[12px] font-bold text-slate-900 truncate">{n.title}</div>
                 <div className="text-[10px] text-slate-500">

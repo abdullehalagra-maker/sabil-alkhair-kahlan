@@ -37,13 +37,17 @@ export function normalizeNewsCategory(value) {
 }
 
 export function getNewsImages(item) {
-  const images = Array.isArray(item?.images)
-    ? item.images.filter((url) => typeof url === 'string' && url.trim())
-    : []
+  const data = item?.data && typeof item.data === 'object' && !Array.isArray(item.data)
+    ? item.data
+    : {}
+  const imageArrays = [data.images, item?.images]
+  const images = imageArrays.find((value) =>
+    Array.isArray(value) && value.some((url) => typeof url === 'string' && url.trim()),
+  )?.filter((url) => typeof url === 'string' && url.trim()) || []
   if (images.length) return images
-  return typeof item?.image_url === 'string' && item.image_url.trim()
-    ? [item.image_url]
-    : []
+  const image = [data.image_url, data.image, item?.image_url, item?.image]
+    .find((url) => typeof url === 'string' && url.trim())
+  return image ? [image] : []
 }
 
 function normalizeRows(rows, table) {
@@ -57,7 +61,7 @@ function normalizeRows(rows, table) {
       : { ...row }
     if (normalized.created_at && !normalized.createdAt) normalized.createdAt = normalized.created_at
     if (normalized.updated_at && !normalized.updatedAt) normalized.updatedAt = normalized.updated_at
-    for (const key of ['url', 'image_url']) {
+    for (const key of ['url', 'image_url', 'image']) {
       if (typeof normalized[key] === 'string' && normalized[key].startsWith('https://api.whacka.app/storage/v1/object/public/')) {
         normalized[key] = `${supabaseUrl}${normalized[key].slice('https://api.whacka.app'.length)}`
       }

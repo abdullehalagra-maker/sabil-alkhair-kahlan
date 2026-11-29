@@ -353,13 +353,15 @@ export default function HomePage({ onDonate }) {
               className="card overflow-hidden hover:border-sky-300 hover:shadow-lg transition-all rise"
               style={{ animationDelay: `${i * 70}ms` }}
             >
-              <SafeImage
-                src={getNewsImages(n)[0]}
-                alt={n.title}
-                wrapperClassName="aspect-[16/9]"
-                className="w-full h-full object-cover"
-                fallbackText={n.title}
-              />
+              {getNewsImages(n).length > 0 && (
+                <SafeImage
+                  src={getNewsImages(n)[0]}
+                  alt={n.title}
+                  wrapperClassName="aspect-[16/9]"
+                  className="w-full h-full object-cover"
+                  fallbackText={n.title}
+                />
+              )}
               {getNewsImages(n).length > 1 && (
                 <div className="flex gap-1.5 px-3 pt-2">
                   {getNewsImages(n).slice(1).map((url, imageIndex) => (
