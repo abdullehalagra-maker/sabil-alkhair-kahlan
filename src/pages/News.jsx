@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
 import { useLiveShared } from '../lib/useLive'
-import { Newspaper, FolderKanban, X, CalendarDays } from 'lucide-react'
+import { Newspaper, FolderKanban, X, CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
 import { fmtDate } from '../format'
 import SafeImage from '../components/SafeImage'
+import { getNewsImages } from '../lib/project-data'
 
 const TABS = [
   { key: 'all', label: 'الكل', icon: Newspaper },
-  { key: 'news', label: 'أخبار وتقارير', icon: Newspaper },
-  { key: 'project', label: 'مشاريع قادمة', icon: FolderKanban },
+  { key: 'news', label: 'خبر', icon: Newspaper },
+  { key: 'report', label: 'تقرير', icon: Newspaper },
+  { key: 'project', label: 'مشروع قادم', icon: FolderKanban },
 ]
 
 export default function NewsPage() {
@@ -15,9 +17,10 @@ export default function NewsPage() {
   const items = data || []
   const [tab, setTab] = useState('all')
   const [active, setActive] = useState(null)
+  const [activeImage, setActiveImage] = useState(0)
 
   const rows = useMemo(
-    () => (tab === 'all' ? items : items.filter((n) => (n.category || 'news') === tab)),
+    () => (tab === 'all' ? items : items.filter((n) => n.category === tab)),
     [items, tab],
   )
 
@@ -70,17 +73,33 @@ export default function NewsPage() {
           {rows.map((n, i) => (
             <button
               key={n.id}
-              onClick={() => setActive(n)}
+              onClick={() => {
+                setActive(n)
+                setActiveImage(0)
+              }}
               className="card overflow-hidden text-right hover:border-sky-300 hover:shadow-lg hover:-translate-y-0.5 transition-all rise"
               style={{ animationDelay: `${i * 60}ms` }}
             >
               <SafeImage
-                src={n.image_url}
+                src={getNewsImages(n)[0]}
                 alt={n.title}
                 wrapperClassName="aspect-[16/9]"
                 className="w-full h-full object-cover"
                 fallbackText={n.title}
               />
+              {getNewsImages(n).length > 1 && (
+                <div className="flex gap-1.5 px-3 pt-2">
+                  {getNewsImages(n).slice(1).map((url, imageIndex) => (
+                    <SafeImage
+                      key={`${url}-${imageIndex}`}
+                      src={url}
+                      alt={`${n.title} - ${imageIndex + 2}`}
+                      wrapperClassName="w-12 aspect-square rounded-md"
+                      className="w-full h-full object-cover"
+                    />
+                  ))}
+                </div>
+              )}
               <div className="p-4">
                 <div className="flex items-center gap-2 text-[10px] font-bold">
                   <span
@@ -90,7 +109,7 @@ export default function NewsPage() {
                         : 'bg-sky-50 text-sky-700'
                     }`}
                   >
-                    {n.category === 'project' ? 'مشروع قادم' : 'خبر'}
+                    {n.category === 'project' ? 'مشروع قادم' : n.category === 'report' ? 'تقرير' : 'خبر'}
                   </span>
                   <span className="text-slate-400 inline-flex items-center gap-1">
                     <CalendarDays size={11} /> {fmtDate(n.date)}
@@ -124,12 +143,33 @@ export default function NewsPage() {
           >
             <div className="relative">
               <SafeImage
-                src={active.image_url}
+                src={getNewsImages(active)[activeImage]}
                 alt={active.title}
                 wrapperClassName="aspect-[16/9]"
                 className="w-full h-full object-cover"
                 fallbackText={active.title}
               />
+              {getNewsImages(active).length > 1 && (
+                <>
+                  <button
+                    onClick={() => setActiveImage((index) => (index + getNewsImages(active).length - 1) % getNewsImages(active).length)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-slate-700 flex items-center justify-center shadow"
+                    aria-label="الصورة السابقة"
+                  >
+                    <ChevronRight size={20} />
+                  </button>
+                  <button
+                    onClick={() => setActiveImage((index) => (index + 1) % getNewsImages(active).length)}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-slate-700 flex items-center justify-center shadow"
+                    aria-label="الصورة التالية"
+                  >
+                    <ChevronLeft size={20} />
+                  </button>
+                  <div className="absolute bottom-3 right-1/2 translate-x-1/2 rounded-full bg-slate-900/70 px-2.5 py-1 text-[10px] font-bold text-white">
+                    {activeImage + 1} / {getNewsImages(active).length}
+                  </div>
+                </>
+              )}
               <button
                 onClick={() => setActive(null)}
                 className="absolute top-3 left-3 w-10 h-10 rounded-full bg-white/90 text-slate-700 flex items-center justify-center hover:bg-white shadow"
@@ -139,6 +179,25 @@ export default function NewsPage() {
               </button>
             </div>
             <div className="p-5 md:p-6">
+              {getNewsImages(active).length > 1 && (
+                <div className="flex gap-2 overflow-x-auto pb-2 mb-3">
+                  {getNewsImages(active).map((url, index) => (
+                    <button
+                      key={`${url}-${index}`}
+                      onClick={() => setActiveImage(index)}
+                      className={`shrink-0 rounded-lg overflow-hidden border-2 ${activeImage === index ? 'border-sky-500' : 'border-transparent'}`}
+                      aria-label={`عرض الصورة ${index + 1}`}
+                    >
+                      <SafeImage
+                        src={url}
+                        alt={`${active.title} - ${index + 1}`}
+                        wrapperClassName="w-16 h-12"
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="flex items-center gap-2 text-[11px] font-bold">
                 <span
                   className={`px-2 py-0.5 rounded-md ${
@@ -147,7 +206,7 @@ export default function NewsPage() {
                       : 'bg-sky-50 text-sky-700'
                   }`}
                 >
-                  {active.category === 'project' ? 'مشروع قادم' : 'خبر'}
+                  {active.category === 'project' ? 'مشروع قادم' : active.category === 'report' ? 'تقرير' : 'خبر'}
                 </span>
                 <span className="text-slate-400">{fmtDate(active.date)}</span>
               </div>

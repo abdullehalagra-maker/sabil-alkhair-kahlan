@@ -33,6 +33,7 @@ import ProgressBar from '../components/ProgressBar'
 import StatusBadge from '../components/StatusBadge'
 import SafeImage from '../components/SafeImage'
 import NewsTicker from '../components/NewsTicker'
+import { getNewsImages } from '../lib/project-data'
 
 const HERO_IMG =
   'https://api.whacka.app/storage/v1/object/public/app-images/11c72e1d-54bb-4024-9ff2-0bf044b100b8/71968deb-30e9-4619-b2e5-9581c401038f.jpg'
@@ -353,12 +354,25 @@ export default function HomePage({ onDonate }) {
               style={{ animationDelay: `${i * 70}ms` }}
             >
               <SafeImage
-                src={n.image_url}
+                src={getNewsImages(n)[0]}
                 alt={n.title}
                 wrapperClassName="aspect-[16/9]"
                 className="w-full h-full object-cover"
                 fallbackText={n.title}
               />
+              {getNewsImages(n).length > 1 && (
+                <div className="flex gap-1.5 px-3 pt-2">
+                  {getNewsImages(n).slice(1).map((url, imageIndex) => (
+                    <SafeImage
+                      key={`${url}-${imageIndex}`}
+                      src={url}
+                      alt={`${n.title} - ${imageIndex + 2}`}
+                      wrapperClassName="w-10 aspect-square rounded-md"
+                      className="w-full h-full object-cover"
+                    />
+                  ))}
+                </div>
+              )}
               <div className="p-4">
                 <div className="flex items-center gap-2 text-[10px] font-bold">
                   <span
@@ -368,7 +382,7 @@ export default function HomePage({ onDonate }) {
                         : 'bg-sky-50 text-sky-700'
                     }`}
                   >
-                    {n.category === 'project' ? 'مشروع' : 'خبر'}
+                    {n.category === 'project' ? 'مشروع قادم' : n.category === 'report' ? 'تقرير' : 'خبر'}
                   </span>
                   <span className="text-slate-400 inline-flex items-center gap-1">
                     <TrendingUp size={11} /> {fmtDate(n.date)}

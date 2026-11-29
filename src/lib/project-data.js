@@ -29,13 +29,31 @@ function orderParts(order) {
   return column ? { column, ascending: !descending } : null
 }
 
-function normalizeRows(rows) {
+export function normalizeNewsCategory(value) {
+  const category = String(value || '').trim().toLowerCase()
+  if (category === 'project' || category === 'مشروع قادم') return 'project'
+  if (category === 'report' || category === 'تقرير') return 'report'
+  return 'news'
+}
+
+export function getNewsImages(item) {
+  const images = Array.isArray(item?.images)
+    ? item.images.filter((url) => typeof url === 'string' && url.trim())
+    : []
+  if (images.length) return images
+  return typeof item?.image_url === 'string' && item.image_url.trim()
+    ? [item.image_url]
+    : []
+}
+
+function normalizeRows(rows, table) {
   return (rows || []).map((row) => {
-    const normalized = row.data && typeof row.data === 'object' && !Array.isArray(row.data)
-      ? (() => {
-          const { data, ...metadata } = row
-          return { ...data, ...metadata }
-        })()
+    const hasData = row.data && typeof row.data === 'object' && !Array.isArray(row.data)
+    const { data, ...metadata } = row
+    const normalized = hasData
+      ? table === 'news'
+        ? { ...metadata, ...data, id: metadata.id ?? data.id }
+        : { ...data, ...metadata }
       : { ...row }
     if (normalized.created_at && !normalized.createdAt) normalized.createdAt = normalized.created_at
     if (normalized.updated_at && !normalized.updatedAt) normalized.updatedAt = normalized.updated_at
@@ -43,6 +61,15 @@ function normalizeRows(rows) {
       if (typeof normalized[key] === 'string' && normalized[key].startsWith('https://api.whacka.app/storage/v1/object/public/')) {
         normalized[key] = `${supabaseUrl}${normalized[key].slice('https://api.whacka.app'.length)}`
       }
+    }
+    if (table === 'news') {
+      normalized.images = getNewsImages(normalized).map((url) =>
+        url.startsWith('https://api.whacka.app/storage/v1/object/public/')
+          ? `${supabaseUrl}${url.slice('https://api.whacka.app'.length)}`
+          : url,
+      )
+      normalized.image_url = normalized.images[0] || ''
+      normalized.category = normalizeNewsCategory(normalized.category)
     }
     return normalized
   })
@@ -103,7 +130,7 @@ export async function selectAllProjectRows(table) {
       .order('id', { ascending: true })
       .range(offset, offset + PAGE_SIZE - 1)
     if (error) throw error
-    rows.push(...normalizeRows(data))
+    rows.push(...normalizeRows(data, table))
     if (!data || data.length < PAGE_SIZE) return rows
   }
 }
@@ -157,7 +184,9 @@ export async function uploadProjectFile(file, filename = file?.name || 'file.bin
   }
   const bucket = import.meta.env.VITE_SUPABASE_STORAGE_BUCKET || 'app-images'
   const prefix = import.meta.env.VITE_SUPABASE_STORAGE_PREFIX || 'sabil-al-khair'
-  const safeName = String(filename).split(/[\\/]/).pop().replace(/[^A-Za-z0-9._-]/g, '_') || 'file.bin'
+  const englishDigits = String(filename)
+    .replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) >= 0x06f0 ? digit.charCodeAt(0) - 0x06f0 : digit.charCodeAt(0) - 0x0660))
+  const safeName = englishDigits.split(/[\\/]/).pop().replace(/[^A-Za-z0-9._-]/g, '_') || 'file.bin'
   const path = `${prefix}/${Date.now()}-${crypto.randomUUID()}-${safeName}`
   const { data, error } = await projectSupabase.storage.from(bucket).upload(path, file, {
     contentType: file.type || undefined,
