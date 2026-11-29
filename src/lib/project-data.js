@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { randomUuid } from './_uuid.js'
 
 const TABLES = new Set(['donations', 'media', 'news', 'phases', 'settings', 'stages', 'ticker'])
 const PAGE_SIZE = 1000
@@ -199,9 +200,19 @@ function notifyLocal(table, payload = {}) {
   }
 }
 
+function hasId(value) {
+  return value !== undefined && value !== null && !(typeof value === 'string' && !value.trim())
+}
+
+function ensureProjectRowId(row) {
+  const record = { ...row }
+  if (!hasId(record.id)) record.id = randomUuid()
+  return record
+}
+
 export async function insertProjectRows(table, rows) {
   const client = requireClient(table)
-  const list = Array.isArray(rows) ? rows : [rows]
+  const list = (Array.isArray(rows) ? rows : [rows]).map(ensureProjectRowId)
   for (let offset = 0; offset < list.length; offset += 500) {
     const { error } = await client.rpc('project_save', {
       p_table: table,
@@ -237,9 +248,10 @@ export async function deleteProjectRow(table, id) {
 
 export async function upsertProjectRow(table, row, id) {
   const client = requireClient(table)
+  const record = ensureProjectRowId({ ...row, ...(hasId(id) ? { id } : {}) })
   const { error } = await client.rpc('project_save', {
     p_table: table,
-    p_records: [{ ...row, id }],
+    p_records: [record],
     p_mode: 'upsert',
   })
   if (error) throw error
