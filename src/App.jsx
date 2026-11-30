@@ -8,7 +8,6 @@ import {
   ShieldCheck,
   HandCoins,
   Images,
-  Route as RouteIcon,
 } from 'lucide-react'
 import HomePage from './pages/Home'
 import PhasesPage from './pages/Phases'
@@ -41,9 +40,13 @@ function ScrollReset({ scrollRef }) {
 function Brand({ compact = false }) {
   return (
     <div className="flex items-center gap-2.5">
-      <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-400 to-emerald-500 flex items-center justify-center text-white shadow-lg shadow-sky-200 shrink-0">
-        <RouteIcon size={19} strokeWidth={2.4} />
-      </div>
+      <img
+        src="/logo.png"
+        alt=""
+        className="w-10 h-10 rounded-2xl bg-white object-contain shadow-lg shadow-sky-200 shrink-0"
+        width={40}
+        height={40}
+      />
       <div className="leading-tight">
         <div className="font-display font-extrabold text-[16px] text-slate-900 tracking-tight">
           سبيل الخير — كحلان
