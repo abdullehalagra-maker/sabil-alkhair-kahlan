@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   HandCoins,
   Images,
+  Eye,
 } from 'lucide-react'
 import HomePage from './pages/Home'
 import PhasesPage from './pages/Phases'
@@ -16,6 +17,7 @@ import NewsPage from './pages/News'
 import MediaPage from './pages/Media'
 import AdminPage from './pages/Admin'
 import DonateModal from './components/DonateModal'
+import { projectSupabase } from './lib/project-data'
 
 document.documentElement.dir = 'rtl'
 document.documentElement.lang = 'ar'
@@ -58,6 +60,92 @@ function Brand({ compact = false }) {
         )}
       </div>
     </div>
+  )
+}
+
+function DailyVisits() {
+  const [visitsCount, setVisitsCount] = useState(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let active = true
+
+    async function loadDailyVisits() {
+      if (!projectSupabase) {
+        console.error('Daily visits could not load: Supabase is not configured.')
+        if (active) setFailed(true)
+        return
+      }
+
+      const sessionKey = 'sabil-alkhair:daily-visit-recorded'
+      let shouldIncrement
+      try {
+        shouldIncrement = sessionStorage.getItem(sessionKey) !== '1'
+        if (shouldIncrement) sessionStorage.setItem(sessionKey, '1')
+      } catch (error) {
+        console.error('Daily visit session tracking failed:', error)
+        if (active) setFailed(true)
+        return
+      }
+
+      if (shouldIncrement) {
+        const { error } = await projectSupabase.rpc('increment_daily_visit')
+        if (error) {
+          console.error('Daily visit increment failed:', error)
+          try {
+            sessionStorage.removeItem(sessionKey)
+          } catch (storageError) {
+            console.error('Daily visit retry could not be enabled:', storageError)
+          }
+          if (active) setFailed(true)
+          return
+        }
+      }
+
+      const now = new Date()
+      const visitDate = [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, '0'),
+        String(now.getDate()).padStart(2, '0'),
+      ].join('-')
+      const { data, error } = await projectSupabase
+        .from('daily_visits')
+        .select('visits_count')
+        .eq('visit_date', visitDate)
+        .maybeSingle()
+
+      if (error) {
+        console.error('Daily visit count could not load:', error)
+        if (active) setFailed(true)
+        return
+      }
+      if (active) setVisitsCount(Number(data?.visits_count ?? 0))
+    }
+
+    loadDailyVisits().catch((error) => {
+      console.error('Daily visits request failed:', error)
+      if (active) setFailed(true)
+    })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  return (
+    <footer className="max-w-[1400px] mx-auto w-full px-4 md:px-8 py-5">
+      <div
+        className="flex items-center justify-center gap-2 rounded-2xl border border-sky-100 bg-white/80 px-4 py-3 text-xs font-bold text-slate-500 shadow-sm"
+        aria-live="polite"
+      >
+        <Eye size={16} className="text-sky-600" />
+        <span>زيارات اليوم</span>
+        <span className="text-slate-300">·</span>
+        <span className="tabular-nums text-sky-700">
+          {failed ? 'تعذر التحميل' : visitsCount === null ? '...' : visitsCount.toLocaleString('ar')}
+        </span>
+      </div>
+    </footer>
   )
 }
 
@@ -143,6 +231,7 @@ function Shell() {
             <Route path="/admin" element={<AdminPage />} />
             <Route path="*" element={<HomePage onDonate={() => setDonateOpen(true)} />} />
           </Routes>
+          <DailyVisits />
         </main>
 
         {/* شريط التنقل السفلي — للجوال */}
