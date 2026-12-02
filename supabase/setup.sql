@@ -8,46 +8,57 @@ $$;
 
 grant execute on function public.is_project_admin() to authenticated;
 
-create table if not exists public.daily_visits (
-  visit_date date primary key default current_date,
-  visits_count bigint not null default 0 check (visits_count >= 0)
-);
-
-alter table public.daily_visits enable row level security;
-revoke all on table public.daily_visits from public, anon, authenticated;
-
-drop policy if exists daily_visits_public_read on public.daily_visits;
-create policy daily_visits_public_read on public.daily_visits
-for select to anon, authenticated
-using (true);
-grant select on public.daily_visits to anon, authenticated;
-
 drop function if exists public.increment_daily_visit(boolean);
 drop function if exists public.increment_daily_visit();
-create function public.increment_daily_visit()
-returns table (today_visits bigint, total_visits bigint)
+do $$
+begin
+  if to_regclass('public.daily_visits') is not null then
+    execute 'drop policy if exists daily_visits_public_read on public.daily_visits';
+    execute 'revoke all on table public.daily_visits from public, anon, authenticated';
+  end if;
+end
+$$;
+
+create table if not exists public.site_counter (
+  id integer primary key check (id = 1),
+  total_visits bigint not null default 0 check (total_visits >= 0)
+);
+
+alter table public.site_counter enable row level security;
+revoke all on table public.site_counter from public, anon, authenticated;
+
+drop policy if exists site_counter_public_read on public.site_counter;
+create policy site_counter_public_read on public.site_counter
+for select to anon, authenticated
+using (true);
+grant select on public.site_counter to anon, authenticated;
+
+insert into public.site_counter (id, total_visits)
+values (1, 0)
+on conflict (id) do nothing;
+
+drop function if exists public.increment_total_visits();
+create function public.increment_total_visits()
+returns bigint
 language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  current_total bigint;
 begin
-  insert into public.daily_visits as saved (visit_date, visits_count)
-  values (current_date, 1)
-  on conflict (visit_date) do update
-    set visits_count = saved.visits_count + excluded.visits_count;
+  insert into public.site_counter as saved (id, total_visits)
+  values (1, 1)
+  on conflict (id) do update
+    set total_visits = saved.total_visits + excluded.total_visits
+  returning total_visits into current_total;
 
-  select current_day.visits_count,
-         (select coalesce(sum(visits_count), 0)::bigint from public.daily_visits)
-  into today_visits, total_visits
-  from public.daily_visits as current_day
-  where current_day.visit_date = current_date;
-
-  return next;
+  return current_total;
 end
 $$;
 
-revoke all on function public.increment_daily_visit() from public;
-grant execute on function public.increment_daily_visit() to anon, authenticated;
+revoke all on function public.increment_total_visits() from public;
+grant execute on function public.increment_total_visits() to anon, authenticated;
 
 create table if not exists public.donations (
   id text primary key default gen_random_uuid()::text,

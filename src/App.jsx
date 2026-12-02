@@ -63,120 +63,77 @@ function Brand({ compact = false }) {
   )
 }
 
-let dailyVisitsRequest = null
+let totalVisitsRequest = null
 
-function DailyVisits() {
-  const [visitCounts, setVisitCounts] = useState(null)
-  const [failed, setFailed] = useState(false)
+function TotalVisits() {
+  const [totalVisits, setTotalVisits] = useState(null)
 
   useEffect(() => {
     let active = true
 
-    async function loadDailyVisits() {
-      if (!projectSupabase) {
-        const error = new Error('Supabase is not configured.')
-        console.error('Daily visits could not load:', error)
-        throw error
-      }
+    async function loadTotalVisits() {
+      if (!projectSupabase) return null
 
-      const sessionKey = 'sabil-alkhair:daily-visit-recorded'
-      let shouldIncrement
+      const sessionKey = 'sabil-alkhair:total-visits-recorded'
+      let shouldIncrement = false
       try {
         shouldIncrement = sessionStorage.getItem(sessionKey) !== '1'
         if (shouldIncrement) sessionStorage.setItem(sessionKey, '1')
-      } catch (error) {
-        console.error('Daily visit session tracking failed:', error)
-        throw error
+      } catch {
+        return null
       }
 
       if (shouldIncrement) {
-        const { data, error } = await projectSupabase.rpc('increment_daily_visit')
-        if (error) {
-          console.error('Daily visit increment failed:', {
-            message: error.message,
-            code: error.code,
-            details: error.details,
-            hint: error.hint,
-          })
+        try {
+          const { data, error } = await projectSupabase.rpc('increment_total_visits')
+          if (error) {
+            try {
+              sessionStorage.removeItem(sessionKey)
+            } catch {}
+            return null
+          }
+
+          const count = Number(data)
+          return data !== null && data !== undefined && Number.isFinite(count) ? count : null
+        } catch {
           try {
             sessionStorage.removeItem(sessionKey)
-          } catch (storageError) {
-            console.error('Daily visit retry could not be enabled:', storageError)
-          }
-          throw error
+          } catch {}
+          return null
         }
-
-        const row = Array.isArray(data) ? data[0] : data
-        const counts = {
-          today: Number(row?.today_visits),
-          total: Number(row?.total_visits),
-        }
-        if (!Number.isFinite(counts.today) || !Number.isFinite(counts.total)) {
-          console.error('Daily visit RPC returned invalid counts:', data)
-          throw new Error('Daily visit RPC did not return today_visits and total_visits.')
-        }
-        return counts
       }
 
-      const now = new Date()
-      const visitDate = [
-        now.getFullYear(),
-        String(now.getMonth() + 1).padStart(2, '0'),
-        String(now.getDate()).padStart(2, '0'),
-      ].join('-')
-      let total = 0
-      let today = 0
-      const pageSize = 1000
-
-      for (let from = 0; ; from += pageSize) {
+      try {
         const { data, error } = await projectSupabase
-          .from('daily_visits')
-          .select('visit_date, visits_count')
-          .order('visit_date', { ascending: true })
-          .range(from, from + pageSize - 1)
+          .from('site_counter')
+          .select('total_visits')
+          .eq('id', 1)
+          .maybeSingle()
+        if (error || !data) return null
 
-        if (error) {
-          console.error('Daily visit counts could not load:', {
-            message: error.message,
-            code: error.code,
-            details: error.details,
-            hint: error.hint,
-          })
-          throw error
-        }
-
-        for (const row of data ?? []) {
-          const count = Number(row.visits_count)
-          total += count
-          if (row.visit_date === visitDate) today = count
-        }
-        if (!data || data.length < pageSize) break
+        const count = Number(data.total_visits)
+        return Number.isFinite(count) ? count : null
+      } catch {
+        return null
       }
-
-      return { today, total }
     }
 
-    if (!dailyVisitsRequest) {
-      const request = loadDailyVisits()
-      dailyVisitsRequest = request
-      request.catch(() => {
-        if (dailyVisitsRequest === request) dailyVisitsRequest = null
-      })
+    if (!totalVisitsRequest) {
+      totalVisitsRequest = loadTotalVisits()
     }
 
-    dailyVisitsRequest
-      .then((counts) => {
-        if (active) setVisitCounts(counts)
+    totalVisitsRequest
+      .then((count) => {
+        if (active && count !== null) setTotalVisits(count)
       })
-      .catch((error) => {
-        console.error('Daily visits request failed:', error)
-        if (active) setFailed(true)
-      })
+      .catch(() => {})
 
     return () => {
       active = false
     }
   }, [])
+
+  if (totalVisits === null) return null
 
   return (
     <footer className="max-w-[1400px] mx-auto w-full px-4 md:px-8 py-5">
@@ -186,17 +143,8 @@ function DailyVisits() {
       >
         <Eye size={16} className="text-sky-600" />
         <span>
-          زيارات اليوم:{' '}
-          <span className="tabular-nums text-sky-700">
-            {failed ? 'تعذر التحميل' : visitCounts === null ? '...' : visitCounts.today.toLocaleString('ar')}
-          </span>
-        </span>
-        <span className="text-slate-300">·</span>
-        <span>
-          إجمالي الزيارات:{' '}
-          <span className="tabular-nums text-sky-700">
-            {failed ? 'تعذر التحميل' : visitCounts === null ? '...' : visitCounts.total.toLocaleString('ar')}
-          </span>
+          عدد الزيارات:{' '}
+          <span className="tabular-nums text-sky-700">{totalVisits.toLocaleString('ar')}</span>
         </span>
       </div>
     </footer>
@@ -285,7 +233,7 @@ function Shell() {
             <Route path="/admin" element={<AdminPage />} />
             <Route path="*" element={<HomePage onDonate={() => setDonateOpen(true)} />} />
           </Routes>
-          <DailyVisits />
+          <TotalVisits />
         </main>
 
         {/* شريط التنقل السفلي — للجوال */}
