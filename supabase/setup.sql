@@ -16,27 +16,38 @@ create table if not exists public.daily_visits (
 alter table public.daily_visits enable row level security;
 revoke all on table public.daily_visits from public, anon, authenticated;
 
-create or replace function public.increment_daily_visit(p_increment boolean default true)
-returns bigint
+drop policy if exists daily_visits_public_read on public.daily_visits;
+create policy daily_visits_public_read on public.daily_visits
+for select to anon, authenticated
+using (true);
+grant select on public.daily_visits to anon, authenticated;
+
+drop function if exists public.increment_daily_visit(boolean);
+drop function if exists public.increment_daily_visit();
+create function public.increment_daily_visit()
+returns table (today_visits bigint, total_visits bigint)
 language plpgsql
 security definer
 set search_path = ''
 as $$
-declare
-  current_visits bigint;
 begin
   insert into public.daily_visits as saved (visit_date, visits_count)
-  values (current_date, case when coalesce(p_increment, true) then 1 else 0 end)
+  values (current_date, 1)
   on conflict (visit_date) do update
-    set visits_count = saved.visits_count + excluded.visits_count
-  returning visits_count into current_visits;
+    set visits_count = saved.visits_count + excluded.visits_count;
 
-  return current_visits;
+  select current_day.visits_count,
+         (select coalesce(sum(visits_count), 0)::bigint from public.daily_visits)
+  into today_visits, total_visits
+  from public.daily_visits as current_day
+  where current_day.visit_date = current_date;
+
+  return next;
 end
 $$;
 
-revoke all on function public.increment_daily_visit(boolean) from public;
-grant execute on function public.increment_daily_visit(boolean) to anon, authenticated;
+revoke all on function public.increment_daily_visit() from public;
+grant execute on function public.increment_daily_visit() to anon, authenticated;
 
 create table if not exists public.donations (
   id text primary key default gen_random_uuid()::text,

@@ -63,8 +63,10 @@ function Brand({ compact = false }) {
   )
 }
 
+let dailyVisitsRequest = null
+
 function DailyVisits() {
-  const [visitsCount, setVisitsCount] = useState(null)
+  const [visitCounts, setVisitCounts] = useState(null)
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
@@ -72,9 +74,9 @@ function DailyVisits() {
 
     async function loadDailyVisits() {
       if (!projectSupabase) {
-        console.error('Daily visits could not load: Supabase is not configured.')
-        if (active) setFailed(true)
-        return
+        const error = new Error('Supabase is not configured.')
+        console.error('Daily visits could not load:', error)
+        throw error
       }
 
       const sessionKey = 'sabil-alkhair:daily-visit-recorded'
@@ -84,38 +86,92 @@ function DailyVisits() {
         if (shouldIncrement) sessionStorage.setItem(sessionKey, '1')
       } catch (error) {
         console.error('Daily visit session tracking failed:', error)
-        if (active) setFailed(true)
-        return
+        throw error
       }
 
-      const { data: count, error } = await projectSupabase.rpc('increment_daily_visit', {
-        p_increment: shouldIncrement,
-      })
-      if (error) {
-        console.error('Daily visit increment failed:', {
-          message: error.message,
-          code: error.code,
-          details: error.details,
-          hint: error.hint,
-        })
-        if (shouldIncrement) {
+      if (shouldIncrement) {
+        const { data, error } = await projectSupabase.rpc('increment_daily_visit')
+        if (error) {
+          console.error('Daily visit increment failed:', {
+            message: error.message,
+            code: error.code,
+            details: error.details,
+            hint: error.hint,
+          })
           try {
             sessionStorage.removeItem(sessionKey)
           } catch (storageError) {
             console.error('Daily visit retry could not be enabled:', storageError)
           }
+          throw error
         }
-        if (active) setFailed(true)
-        return
+
+        const row = Array.isArray(data) ? data[0] : data
+        const counts = {
+          today: Number(row?.today_visits),
+          total: Number(row?.total_visits),
+        }
+        if (!Number.isFinite(counts.today) || !Number.isFinite(counts.total)) {
+          console.error('Daily visit RPC returned invalid counts:', data)
+          throw new Error('Daily visit RPC did not return today_visits and total_visits.')
+        }
+        return counts
       }
 
-      if (active) setVisitsCount(Number(count ?? 0))
+      const now = new Date()
+      const visitDate = [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, '0'),
+        String(now.getDate()).padStart(2, '0'),
+      ].join('-')
+      let total = 0
+      let today = 0
+      const pageSize = 1000
+
+      for (let from = 0; ; from += pageSize) {
+        const { data, error } = await projectSupabase
+          .from('daily_visits')
+          .select('visit_date, visits_count')
+          .order('visit_date', { ascending: true })
+          .range(from, from + pageSize - 1)
+
+        if (error) {
+          console.error('Daily visit counts could not load:', {
+            message: error.message,
+            code: error.code,
+            details: error.details,
+            hint: error.hint,
+          })
+          throw error
+        }
+
+        for (const row of data ?? []) {
+          const count = Number(row.visits_count)
+          total += count
+          if (row.visit_date === visitDate) today = count
+        }
+        if (!data || data.length < pageSize) break
+      }
+
+      return { today, total }
     }
 
-    loadDailyVisits().catch((error) => {
-      console.error('Daily visits request failed:', error)
-      if (active) setFailed(true)
-    })
+    if (!dailyVisitsRequest) {
+      const request = loadDailyVisits()
+      dailyVisitsRequest = request
+      request.catch(() => {
+        if (dailyVisitsRequest === request) dailyVisitsRequest = null
+      })
+    }
+
+    dailyVisitsRequest
+      .then((counts) => {
+        if (active) setVisitCounts(counts)
+      })
+      .catch((error) => {
+        console.error('Daily visits request failed:', error)
+        if (active) setFailed(true)
+      })
 
     return () => {
       active = false
@@ -129,10 +185,18 @@ function DailyVisits() {
         aria-live="polite"
       >
         <Eye size={16} className="text-sky-600" />
-        <span>زيارات اليوم</span>
+        <span>
+          زيارات اليوم:{' '}
+          <span className="tabular-nums text-sky-700">
+            {failed ? 'تعذر التحميل' : visitCounts === null ? '...' : visitCounts.today.toLocaleString('ar')}
+          </span>
+        </span>
         <span className="text-slate-300">·</span>
-        <span className="tabular-nums text-sky-700">
-          {failed ? 'تعذر التحميل' : visitsCount === null ? '...' : visitsCount.toLocaleString('ar')}
+        <span>
+          إجمالي الزيارات:{' '}
+          <span className="tabular-nums text-sky-700">
+            {failed ? 'تعذر التحميل' : visitCounts === null ? '...' : visitCounts.total.toLocaleString('ar')}
+          </span>
         </span>
       </div>
     </footer>
