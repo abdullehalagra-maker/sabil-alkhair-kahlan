@@ -88,38 +88,28 @@ function DailyVisits() {
         return
       }
 
-      if (shouldIncrement) {
-        const { error } = await projectSupabase.rpc('increment_daily_visit')
-        if (error) {
-          console.error('Daily visit increment failed:', error)
+      const { data: count, error } = await projectSupabase.rpc('increment_daily_visit', {
+        p_increment: shouldIncrement,
+      })
+      if (error) {
+        console.error('Daily visit increment failed:', {
+          message: error.message,
+          code: error.code,
+          details: error.details,
+          hint: error.hint,
+        })
+        if (shouldIncrement) {
           try {
             sessionStorage.removeItem(sessionKey)
           } catch (storageError) {
             console.error('Daily visit retry could not be enabled:', storageError)
           }
-          if (active) setFailed(true)
-          return
         }
-      }
-
-      const now = new Date()
-      const visitDate = [
-        now.getFullYear(),
-        String(now.getMonth() + 1).padStart(2, '0'),
-        String(now.getDate()).padStart(2, '0'),
-      ].join('-')
-      const { data, error } = await projectSupabase
-        .from('daily_visits')
-        .select('visits_count')
-        .eq('visit_date', visitDate)
-        .maybeSingle()
-
-      if (error) {
-        console.error('Daily visit count could not load:', error)
         if (active) setFailed(true)
         return
       }
-      if (active) setVisitsCount(Number(data?.visits_count ?? 0))
+
+      if (active) setVisitsCount(Number(count ?? 0))
     }
 
     loadDailyVisits().catch((error) => {

@@ -8,6 +8,36 @@ $$;
 
 grant execute on function public.is_project_admin() to authenticated;
 
+create table if not exists public.daily_visits (
+  visit_date date primary key default current_date,
+  visits_count bigint not null default 0 check (visits_count >= 0)
+);
+
+alter table public.daily_visits enable row level security;
+revoke all on table public.daily_visits from public, anon, authenticated;
+
+create or replace function public.increment_daily_visit(p_increment boolean default true)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  current_visits bigint;
+begin
+  insert into public.daily_visits as saved (visit_date, visits_count)
+  values (current_date, case when coalesce(p_increment, true) then 1 else 0 end)
+  on conflict (visit_date) do update
+    set visits_count = saved.visits_count + excluded.visits_count
+  returning visits_count into current_visits;
+
+  return current_visits;
+end
+$$;
+
+revoke all on function public.increment_daily_visit(boolean) from public;
+grant execute on function public.increment_daily_visit(boolean) to anon, authenticated;
+
 create table if not exists public.donations (
   id text primary key default gen_random_uuid()::text,
   data jsonb not null default '{}'::jsonb,
