@@ -73,9 +73,15 @@ create table if not exists public.donations (
   phase_id text,
   date text not null default '',
   in_kind jsonb not null default '[]'::jsonb,
+  is_delivered boolean not null default false,
+  delivered_at timestamptz default null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.donations
+  add column if not exists is_delivered boolean not null default false,
+  add column if not exists delivered_at timestamptz default null;
 
 create table if not exists public.phases (
   id text primary key default gen_random_uuid()::text,

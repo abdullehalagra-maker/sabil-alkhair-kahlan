@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Search,
   Filter,
@@ -10,7 +10,9 @@ import {
   Layers,
 } from 'lucide-react'
 import { useLiveShared } from '../lib/useLive'
+import { projectSupabase } from '../lib/project-data'
 import { usePhases } from '../hooks/useData'
+import DonationDeliveryToggle from '../components/DonationDeliveryToggle'
 import {
   CUR_NAME,
   displayNameFull,
@@ -31,6 +33,23 @@ export default function DonorsPage() {
   const [q, setQ] = useState('')
   const [phaseFilter, setPhaseFilter] = useState('all')
   const [currencyFilter, setCurrencyFilter] = useState('all')
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [deliveryError, setDeliveryError] = useState('')
+
+  useEffect(() => {
+    if (!projectSupabase) return undefined
+    projectSupabase.auth.getSession().then(({ data, error }) => {
+      if (error) {
+        setDeliveryError(error.message)
+        return
+      }
+      setIsAdmin(data?.session?.user?.app_metadata?.role === 'admin')
+    })
+    const { data } = projectSupabase.auth.onAuthStateChange((_event, session) => {
+      setIsAdmin(session?.user?.app_metadata?.role === 'admin')
+    })
+    return () => data.subscription.unsubscribe()
+  }, [])
 
   // الأحدث أولاً: تاريخ التبرع تنازلياً، وعند تساوي التاريخ يبقى الأحدث إدخالاً في الأعلى
   // (الخادم يُرجع السجلات بترتيب الإنشاء تنازلياً، والفرز هنا مستقر فيحفظ ذلك الترتيب)
@@ -109,6 +128,11 @@ export default function DonorsPage() {
           الأزرار مرتبة من الأحدث إلى الأقدم، فأي مرحلة جديدة تُضاف تأخذ أول الشريط تلقائياً.
         </p>
       </header>
+      {deliveryError && (
+        <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] font-bold text-red-700">
+          تعذّر تحديث حالة التسليم: {deliveryError}
+        </p>
+      )}
 
       {/* شريط نطاق الإجماليات */}
       <div className="flex flex-wrap items-center justify-between gap-2 mt-6">
@@ -307,6 +331,12 @@ export default function DonorsPage() {
                           <span className="text-[13px] font-bold text-slate-900">
                             {displayNameFull(d)}
                           </span>
+                          {isAdmin && (
+                            <DonationDeliveryToggle
+                              donation={d}
+                              onError={(error) => setDeliveryError(error?.message || 'تعذّر تحديث حالة التسليم.')}
+                            />
+                          )}
                         </div>
                       </td>
                       <td className="px-3 py-3.5 text-[13px] font-extrabold text-sky-700 tabular-nums">
@@ -381,6 +411,12 @@ export default function DonorsPage() {
                       <span className="text-[13px] font-bold text-slate-900 truncate">
                         {displayNameFull(d)}
                       </span>
+                      {isAdmin && (
+                        <DonationDeliveryToggle
+                          donation={d}
+                          onError={(error) => setDeliveryError(error?.message || 'تعذّر تحديث حالة التسليم.')}
+                        />
+                      )}
                       <span className="text-[13px] font-extrabold text-sky-700 tabular-nums shrink-0">
                         {Number(d.amount) > 0 ? (
                           money(d.amount, d.currency)

@@ -3,6 +3,7 @@ import { Plus, Trash2, Package } from 'lucide-react'
 import { projectData } from '../../lib/project-data'
 import { useLiveShared } from '../../lib/useLive'
 import { usePhases } from '../../hooks/useData'
+import DonationDeliveryToggle from '../DonationDeliveryToggle'
 import {
   displayNameFull,
   fmtDate,
@@ -26,6 +27,7 @@ const EMPTY = {
   phase_id: '',
   date: todayISO(),
   in_kind: [],
+  is_delivered: false,
 }
 
 const MODES = ['name', 'male', 'female', 'via']
@@ -104,6 +106,8 @@ export default function AdminDonations() {
         phase_id: form.phase_id || phases[0]?.id || '',
         date: form.date || todayISO(),
         in_kind: items,
+        is_delivered: form.is_delivered,
+        delivered_at: form.is_delivered ? new Date().toISOString() : null,
       })
       setForm({ ...EMPTY, phase_id: form.phase_id })
       setMsg({ kind: 'ok', text: 'تم تسجيل التبرع بنجاح.' })
@@ -236,6 +240,16 @@ export default function AdminDonations() {
             />
           </Field>
 
+          <label className="md:col-span-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2.5 text-[12px] font-bold text-emerald-800 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.is_delivered}
+              onChange={(e) => set('is_delivered', e.target.checked)}
+              className="h-4 w-4 accent-emerald-600"
+            />
+            تم استلام المبلغ الآن
+          </label>
+
           {/* التبرعات العينية */}
           <div className="md:col-span-3 rounded-2xl border border-amber-200 bg-amber-50/50 p-3">
             <div className="flex items-center justify-between gap-2 mb-2">
@@ -310,8 +324,14 @@ export default function AdminDonations() {
           {donations.slice(0, 50).map((d) => (
             <div key={d.id} className="py-3 flex items-start gap-3">
               <div className="flex-1 min-w-0">
-                <div className="text-[13px] font-bold text-slate-900 truncate">
-                  {displayNameFull(d)}
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="text-[13px] font-bold text-slate-900 truncate">
+                    {displayNameFull(d)}
+                  </div>
+                  <DonationDeliveryToggle
+                    donation={d}
+                    onError={(error) => setMsg({ kind: 'error', text: error?.message || 'تعذّر تحديث حالة التسليم.' })}
+                  />
                 </div>
                 <div className="text-[11px] text-slate-500 truncate">
                   {phaseTitle(d.phase_id)} · {fmtDate(d.date)}
