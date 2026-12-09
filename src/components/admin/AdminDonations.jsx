@@ -346,10 +346,11 @@ export default function AdminDonations() {
             )}
           </div>
 
-          <div className="md:col-span-3">
+          <div className="md:col-span-3 flex flex-wrap items-center gap-2">
             <button type="submit" disabled={busy} className="btn-primary text-sm disabled:opacity-60">
               {busy ? 'جارٍ الحفظ...' : 'حفظ التبرع'}
             </button>
+            <DonationWhatsAppButton donation={form} />
           </div>
         </form>
       </AdminCard>
