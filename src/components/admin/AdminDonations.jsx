@@ -4,8 +4,8 @@ import { projectData } from '../../lib/project-data'
 import { useLiveShared } from '../../lib/useLive'
 import { usePhases } from '../../hooks/useData'
 import { useDonationContacts } from '../../hooks/useDonationContacts'
+import { share } from '../../lib/share'
 import DonationDeliveryToggle from '../DonationDeliveryToggle'
-import DonationWhatsAppButton from '../DonationWhatsAppButton'
 import {
   displayNameFull,
   fmtDate,
@@ -32,6 +32,7 @@ const EMPTY = {
   in_kind: [],
   is_delivered: false,
   donor_phone: '',
+  notify_whatsapp: false,
 }
 
 const MODES = ['name', 'male', 'female', 'via']
@@ -97,6 +98,7 @@ export default function AdminDonations() {
       setMsg({ kind: 'error', text: 'تحقق من رقم الجوال؛ يجب أن يتكون من 8 إلى 15 رقماً.' })
       return
     }
+    const shouldNotify = form.notify_whatsapp && Boolean(donorPhone)
     setBusy(true)
     try {
       const mode = form.display_mode
@@ -125,7 +127,22 @@ export default function AdminDonations() {
         donor_phone: donorPhone,
       })
       setForm({ ...EMPTY, phase_id: form.phase_id })
-      setMsg({ kind: 'ok', text: 'تم تسجيل التبرع بنجاح.' })
+      if (shouldNotify) {
+        const donationForMessage = { ...form, donor_name: donorName }
+        const amountLabel = amount > 0 ? money(amount, form.currency) : 'تبرع عيني'
+        const message = `السلام عليكم أخي الكريم ${displayNameFull(donationForMessage)}، تم قيد تبرعك الكريم في مشروع سبيل الخير - كحلان بمبلغ ${amountLabel}، كتب الله أجرك وتقبل منك.`
+        try {
+          share.whatsapp(donorPhone, message)
+          setMsg({ kind: 'ok', text: 'تم تسجيل التبرع وفتح واتساب لإرسال الإشعار.' })
+        } catch (whatsappError) {
+          setMsg({
+            kind: 'error',
+            text: `تم تسجيل التبرع، لكن تعذّر فتح واتساب: ${whatsappError?.message || 'خطأ غير معروف.'}`,
+          })
+        }
+      } else {
+        setMsg({ kind: 'ok', text: 'تم تسجيل التبرع بنجاح.' })
+      }
     } catch (err) {
       setMsg({ kind: 'error', text: err?.message || 'تعفّل تسجيل التبرع.' })
     } finally {
@@ -273,10 +290,31 @@ export default function AdminDonations() {
               inputMode="tel"
               autoComplete="tel"
               value={form.donor_phone}
-              onChange={(e) => set('donor_phone', e.target.value)}
+              onChange={(e) =>
+                setForm((current) => ({
+                  ...current,
+                  donor_phone: e.target.value,
+                  notify_whatsapp: e.target.value.trim() ? current.notify_whatsapp : false,
+                }))
+              }
               placeholder="مثال: 7xxxxxxxx أو 05xxxxxxxx"
             />
           </Field>
+
+          <label
+            className={`md:col-span-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2.5 text-[12px] font-bold text-emerald-800 ${
+              form.donor_phone.trim() ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={form.notify_whatsapp}
+              disabled={!form.donor_phone.trim()}
+              onChange={(e) => set('notify_whatsapp', e.target.checked)}
+              className="h-4 w-4 accent-emerald-600"
+            />
+            إرسال إشعار واتساب بعد حفظ التبرع
+          </label>
 
           <label className="md:col-span-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2.5 text-[12px] font-bold text-emerald-800 cursor-pointer">
             <input
@@ -350,7 +388,6 @@ export default function AdminDonations() {
             <button type="submit" disabled={busy} className="btn-primary text-sm disabled:opacity-60">
               {busy ? 'جارٍ الحفظ...' : 'حفظ التبرع'}
             </button>
-            <DonationWhatsAppButton donation={form} />
           </div>
         </form>
       </AdminCard>
@@ -371,7 +408,6 @@ export default function AdminDonations() {
                     donation={d}
                     onError={(error) => setMsg({ kind: 'error', text: error?.message || 'تعذّر تحديث حالة التسليم.' })}
                   />
-                  <DonationWhatsAppButton donation={d} />
                 </div>
                 <div className="text-[11px] text-slate-500 truncate">
                   {phaseTitle(d.phase_id)} · {fmtDate(d.date)}

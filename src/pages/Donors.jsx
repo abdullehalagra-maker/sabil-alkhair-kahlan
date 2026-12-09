@@ -14,7 +14,6 @@ import { projectSupabase } from '../lib/project-data'
 import { usePhases } from '../hooks/useData'
 import { useDonationContacts } from '../hooks/useDonationContacts'
 import DonationDeliveryToggle from '../components/DonationDeliveryToggle'
-import DonationWhatsAppButton from '../components/DonationWhatsAppButton'
 import {
   CUR_NAME,
   displayNameFull,
@@ -93,7 +92,6 @@ export default function DonorsPage() {
       })),
     [rows, contacts],
   )
-
   const shownYer = rows
     .filter((r) => r.currency !== 'SAR')
     .reduce((s, r) => s + (Number(r.amount) || 0), 0)
@@ -358,7 +356,6 @@ export default function DonorsPage() {
                               onError={(error) => setDeliveryError(error?.message || 'تعذّر تحديث حالة التسليم.')}
                             />
                           )}
-                          {isAdmin && <DonationWhatsAppButton donation={d} />}
                         </div>
                       </td>
                       <td className="px-3 py-3.5 text-[13px] font-extrabold text-sky-700 tabular-nums">
@@ -439,7 +436,6 @@ export default function DonorsPage() {
                           onError={(error) => setDeliveryError(error?.message || 'تعذّر تحديث حالة التسليم.')}
                         />
                       )}
-                      {isAdmin && <DonationWhatsAppButton donation={d} />}
                       <span className="text-[13px] font-extrabold text-sky-700 tabular-nums shrink-0">
                         {Number(d.amount) > 0 ? (
                           money(d.amount, d.currency)
