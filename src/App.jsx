@@ -67,73 +67,42 @@ let totalVisitsRequest = null
 
 function TotalVisits() {
   const [totalVisits, setTotalVisits] = useState(null)
+  const [totalVisitsError, setTotalVisitsError] = useState(false)
 
   useEffect(() => {
     let active = true
 
-    async function loadTotalVisits() {
-      if (!projectSupabase) return null
-
-      const sessionKey = 'sabil-alkhair:total-visits-recorded'
-      let shouldIncrement = false
-      try {
-        shouldIncrement = sessionStorage.getItem(sessionKey) !== '1'
-        if (shouldIncrement) sessionStorage.setItem(sessionKey, '1')
-      } catch {
-        return null
-      }
-
-      if (shouldIncrement) {
-        try {
-          const { data, error } = await projectSupabase.rpc('increment_total_visits')
-          if (error) {
-            try {
-              sessionStorage.removeItem(sessionKey)
-            } catch {}
-            return null
-          }
-
-          const count = Number(data)
-          return data !== null && data !== undefined && Number.isFinite(count) ? count : null
-        } catch {
-          try {
-            sessionStorage.removeItem(sessionKey)
-          } catch {}
-          return null
-        }
-      }
-
-      try {
-        const { data, error } = await projectSupabase
-          .from('site_counter')
-          .select('total_visits')
-          .eq('id', 1)
-          .maybeSingle()
-        if (error || !data) return null
-
-        const count = Number(data.total_visits)
-        return Number.isFinite(count) ? count : null
-      } catch {
-        return null
-      }
-    }
-
     if (!totalVisitsRequest) {
-      totalVisitsRequest = loadTotalVisits()
+      totalVisitsRequest = (async () => {
+        if (!projectSupabase) {
+          throw new Error('Supabase is not configured.')
+        }
+
+        const { data, error } = await projectSupabase.rpc('increment_total_visits')
+        if (error) throw error
+
+        const count = Number(data)
+        if (data === null || data === undefined || !Number.isFinite(count)) {
+          throw new Error('The visit counter returned an invalid value.')
+        }
+        return count
+      })().catch((error) => {
+        console.error('[TotalVisits] Failed to fetch the visit count:', error)
+        return null
+      })
     }
 
     totalVisitsRequest
       .then((count) => {
-        if (active && count !== null) setTotalVisits(count)
+        if (!active) return
+        if (count === null) setTotalVisitsError(true)
+        else setTotalVisits(count)
       })
-      .catch(() => {})
 
     return () => {
       active = false
     }
   }, [])
-
-  if (totalVisits === null) return null
 
   return (
     <footer className="max-w-[1400px] mx-auto w-full px-4 md:px-8 py-5">
@@ -144,7 +113,13 @@ function TotalVisits() {
         <Eye size={16} className="text-sky-600" />
         <span>
           عدد الزيارات:{' '}
-          <span className="tabular-nums text-sky-700">{totalVisits.toLocaleString('ar')}</span>
+          <span className="tabular-nums text-sky-700">
+            {totalVisits === null
+              ? totalVisitsError
+                ? 'تعذّر تحميل العدد'
+                : 'جارٍ التحميل...'
+              : totalVisits.toLocaleString('ar')}
+          </span>
         </span>
       </div>
     </footer>

@@ -28,10 +28,6 @@ alter table public.site_counter enable row level security;
 revoke all on table public.site_counter from public, anon, authenticated;
 
 drop policy if exists site_counter_public_read on public.site_counter;
-create policy site_counter_public_read on public.site_counter
-for select to anon, authenticated
-using (true);
-grant select on public.site_counter to anon, authenticated;
 
 insert into public.site_counter (id, total_visits)
 values (1, 0)
@@ -57,7 +53,7 @@ begin
 end
 $$;
 
-revoke all on function public.increment_total_visits() from public;
+revoke all on function public.increment_total_visits() from public, anon, authenticated;
 grant execute on function public.increment_total_visits() to anon, authenticated;
 
 create table if not exists public.donations (
