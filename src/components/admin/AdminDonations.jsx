@@ -45,7 +45,7 @@ export default function AdminDonations() {
   const { contacts, error: contactsError } = useDonationContacts(donations, true)
   const donationsWithContacts = donations.map((donation) => ({
     ...donation,
-    donor_phone: contacts[donation.id] || '',
+    donor_phone: contacts[donation.id] || donation.donor_phone || '',
   }))
   const [form, setForm] = useState(EMPTY)
   const [busy, setBusy] = useState(false)

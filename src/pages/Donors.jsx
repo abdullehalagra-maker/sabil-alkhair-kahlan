@@ -86,7 +86,11 @@ export default function DonorsPage() {
     })
   }, [donations, phaseFilter, currencyFilter, q, phaseName])
   const rowsWithContacts = useMemo(
-    () => rows.map((donation) => ({ ...donation, donor_phone: contacts[donation.id] || '' })),
+    () =>
+      rows.map((donation) => ({
+        ...donation,
+        donor_phone: contacts[donation.id] || donation.donor_phone || '',
+      })),
     [rows, contacts],
   )
 

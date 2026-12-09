@@ -19,9 +19,10 @@ export default function DonationWhatsAppButton({ donation }) {
       onClick={openWhatsApp}
       aria-label={`إرسال إشعار واتساب إلى ${displayNameFull(donation)}`}
       title="إرسال إشعار واتساب"
-      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition-colors"
+      className="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full bg-emerald-600 px-2 text-[10px] font-bold text-white hover:bg-emerald-700 transition-colors"
     >
       <MessageCircle size={15} />
+      <span>واتساب</span>
     </button>
   )
 }
