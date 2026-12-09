@@ -73,6 +73,7 @@ create table if not exists public.donations (
   phase_id text,
   date text not null default '',
   in_kind jsonb not null default '[]'::jsonb,
+  donor_phone text not null default '',
   is_delivered boolean not null default false,
   delivered_at timestamptz default null,
   created_at timestamptz not null default now(),
@@ -80,8 +81,140 @@ create table if not exists public.donations (
 );
 
 alter table public.donations
+  add column if not exists donor_phone text not null default '',
   add column if not exists is_delivered boolean not null default false,
   add column if not exists delivered_at timestamptz default null;
+
+update public.donations
+set donor_phone = data ->> 'donor_phone',
+    data = data - 'donor_phone'
+where coalesce(data ->> 'donor_phone', '') <> ''
+  and coalesce(donor_phone, '') = '';
+
+update public.donations set donor_phone = '' where donor_phone is null;
+alter table public.donations
+  alter column donor_phone set default '',
+  alter column donor_phone set not null;
+
+create table if not exists public.donations_public (
+  id text primary key,
+  data jsonb not null default '{}'::jsonb,
+  display_mode text not null default 'name',
+  donor_name text not null default '',
+  via_name text not null default '',
+  phrase text not null default '',
+  is_anonymous boolean not null default false,
+  amount numeric not null default 0,
+  currency text not null default 'YER',
+  phase_id text,
+  date text not null default '',
+  in_kind jsonb not null default '[]'::jsonb,
+  is_delivered boolean not null default false,
+  delivered_at timestamptz default null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.donations_public enable row level security;
+revoke all on public.donations_public from public, anon, authenticated;
+drop policy if exists project_public_read on public.donations_public;
+create policy project_public_read on public.donations_public
+for select to anon, authenticated using (true);
+
+create or replace function public.sync_donation_public()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'DELETE' then
+    delete from public.donations_public where id = old.id;
+    return old;
+  end if;
+
+  insert into public.donations_public (
+    id, data, display_mode, donor_name, via_name, phrase, is_anonymous,
+    amount, currency, phase_id, date, in_kind, is_delivered, delivered_at,
+    created_at, updated_at
+  ) values (
+    new.id, coalesce(new.data, '{}'::jsonb) - 'donor_phone', new.display_mode,
+    new.donor_name, new.via_name, new.phrase, new.is_anonymous, new.amount,
+    new.currency, new.phase_id, new.date, new.in_kind, new.is_delivered,
+    new.delivered_at, new.created_at, new.updated_at
+  )
+  on conflict (id) do update set
+    data = excluded.data,
+    display_mode = excluded.display_mode,
+    donor_name = excluded.donor_name,
+    via_name = excluded.via_name,
+    phrase = excluded.phrase,
+    is_anonymous = excluded.is_anonymous,
+    amount = excluded.amount,
+    currency = excluded.currency,
+    phase_id = excluded.phase_id,
+    date = excluded.date,
+    in_kind = excluded.in_kind,
+    is_delivered = excluded.is_delivered,
+    delivered_at = excluded.delivered_at,
+    created_at = excluded.created_at,
+    updated_at = excluded.updated_at;
+  return new;
+end
+$$;
+
+drop trigger if exists donations_public_sync on public.donations;
+create trigger donations_public_sync
+after insert or update or delete on public.donations
+for each row execute function public.sync_donation_public();
+
+insert into public.donations_public (
+  id, data, display_mode, donor_name, via_name, phrase, is_anonymous,
+  amount, currency, phase_id, date, in_kind, is_delivered, delivered_at,
+  created_at, updated_at
+)
+select
+  id, coalesce(data, '{}'::jsonb) - 'donor_phone', display_mode, donor_name,
+  via_name, phrase, is_anonymous, amount, currency, phase_id, date, in_kind,
+  is_delivered, delivered_at, created_at, updated_at
+from public.donations
+on conflict (id) do update set
+  data = excluded.data,
+  display_mode = excluded.display_mode,
+  donor_name = excluded.donor_name,
+  via_name = excluded.via_name,
+  phrase = excluded.phrase,
+  is_anonymous = excluded.is_anonymous,
+  amount = excluded.amount,
+  currency = excluded.currency,
+  phase_id = excluded.phase_id,
+  date = excluded.date,
+  in_kind = excluded.in_kind,
+  is_delivered = excluded.is_delivered,
+  delivered_at = excluded.delivered_at,
+  created_at = excluded.created_at,
+  updated_at = excluded.updated_at;
+
+create or replace function public.project_donation_contacts(p_donation_ids text[])
+returns table (donation_id text, donor_phone text)
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+begin
+  if not public.is_project_admin() then
+    raise exception 'Only project administrators may read donor contact details';
+  end if;
+  return query
+    select donations.id, donations.donor_phone
+    from public.donations
+    where donations.id = any(coalesce(p_donation_ids, array[]::text[]));
+end
+$$;
+
+revoke all on function public.sync_donation_public() from public, anon, authenticated;
+revoke all on function public.project_donation_contacts(text[]) from public, anon;
+grant execute on function public.project_donation_contacts(text[]) to authenticated;
 
 create table if not exists public.phases (
   id text primary key default gen_random_uuid()::text,
@@ -317,12 +450,23 @@ grant execute on function public.project_save(text, jsonb, text) to authenticate
 do $$
 declare
   table_name text;
+  policy_name text;
 begin
-  foreach table_name in array array['donations', 'phases', 'news', 'media', 'settings', 'stages', 'ticker'] loop
+  foreach table_name in array array['donations', 'media', 'news', 'phases', 'settings', 'stages', 'ticker'] loop
     if to_regclass(format('public.%I', table_name)) is not null then
       execute format('alter table public.%I enable row level security', table_name);
-      execute format('drop policy if exists project_public_read on public.%I', table_name);
-      execute format('create policy project_public_read on public.%I for select to anon, authenticated using (true)', table_name);
+      if table_name = 'donations' then
+        for policy_name in
+          select policyname from pg_policies
+          where schemaname = 'public' and tablename = 'donations'
+        loop
+          execute format('drop policy %I on public.donations', policy_name);
+        end loop;
+        execute 'create policy project_donations_admin_read on public.donations for select to authenticated using (public.is_project_admin())';
+      else
+        execute format('drop policy if exists project_public_read on public.%I', table_name);
+        execute format('create policy project_public_read on public.%I for select to anon, authenticated using (true)', table_name);
+      end if;
       execute format('drop policy if exists project_admin_write on public.%I', table_name);
       execute format('create policy project_admin_write on public.%I for all to authenticated using (public.is_project_admin()) with check (public.is_project_admin())', table_name);
     end if;
@@ -330,7 +474,10 @@ begin
 end
 $$;
 
-grant select on public.donations, public.phases, public.news, public.media, public.settings, public.ticker to anon, authenticated;
+revoke all on public.donations from public, anon, authenticated;
+grant select on public.donations to authenticated;
+grant select on public.donations_public to anon, authenticated;
+grant select on public.phases, public.news, public.media, public.settings, public.ticker to anon, authenticated;
 grant insert, update, delete on public.donations, public.phases, public.news, public.media, public.settings, public.ticker to authenticated;
 
 do $$
@@ -371,7 +518,16 @@ do $$
 declare
   table_name text;
 begin
-  foreach table_name in array array['donations', 'phases', 'news', 'media', 'settings', 'stages', 'ticker'] loop
+  if exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'donations'
+  ) then
+    execute 'alter publication supabase_realtime drop table public.donations';
+  end if;
+
+  foreach table_name in array array['donations_public', 'phases', 'news', 'media', 'settings', 'stages', 'ticker'] loop
     if to_regclass(format('public.%I', table_name)) is not null and not exists (
       select 1
       from pg_publication_tables

@@ -181,10 +181,11 @@ export async function selectProjectTable(table, filters = {}, options = {}) {
 
 export async function selectAllProjectRows(table) {
   const client = requireClient(table)
+  const sourceTable = table === 'donations' ? 'donations_public' : table
   const rows = []
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const { data, error } = await client
-      .from(table)
+      .from(sourceTable)
       .select('*')
       .order('id', { ascending: true })
       .range(offset, offset + PAGE_SIZE - 1)
@@ -283,12 +284,13 @@ export async function uploadProjectFile(file, filename = file?.name || 'file.bin
 
 export function subscribeProjectTable(table, callback) {
   const client = requireClient(table)
+  const sourceTable = table === 'donations' ? 'donations_public' : table
   const listeners = localListeners.get(table) || new Set()
   listeners.add(callback)
   localListeners.set(table, listeners)
   const channel = client
     .channel(`project-${table}-${++subscriptionId}`)
-    .on('postgres_changes', { event: '*', schema: 'public', table }, callback)
+    .on('postgres_changes', { event: '*', schema: 'public', table: sourceTable }, callback)
     .subscribe()
 
   return {

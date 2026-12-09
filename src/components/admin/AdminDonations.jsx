@@ -3,7 +3,9 @@ import { Plus, Trash2, Package } from 'lucide-react'
 import { projectData } from '../../lib/project-data'
 import { useLiveShared } from '../../lib/useLive'
 import { usePhases } from '../../hooks/useData'
+import { useDonationContacts } from '../../hooks/useDonationContacts'
 import DonationDeliveryToggle from '../DonationDeliveryToggle'
+import DonationWhatsAppButton from '../DonationWhatsAppButton'
 import {
   displayNameFull,
   fmtDate,
@@ -11,6 +13,7 @@ import {
   IDENTITY,
   inKindList,
   money,
+  normalizeDonorPhone,
   sortPhasesDesc,
   todayISO,
 } from '../../format'
@@ -28,6 +31,7 @@ const EMPTY = {
   date: todayISO(),
   in_kind: [],
   is_delivered: false,
+  donor_phone: '',
 }
 
 const MODES = ['name', 'male', 'female', 'via']
@@ -38,6 +42,11 @@ export default function AdminDonations() {
   const { phases } = usePhases()
   const { data } = useLiveShared('donations', { order: '-date' })
   const donations = data || []
+  const { contacts, error: contactsError } = useDonationContacts(donations, true)
+  const donationsWithContacts = donations.map((donation) => ({
+    ...donation,
+    donor_phone: contacts[donation.id] || '',
+  }))
   const [form, setForm] = useState(EMPTY)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
@@ -83,6 +92,11 @@ export default function AdminDonations() {
       setMsg({ kind: 'error', text: 'اكتب اسم الأخ الذي سلّم المبلغ.' })
       return
     }
+    const donorPhone = normalizeDonorPhone(form.donor_phone)
+    if (form.donor_phone.trim() && (donorPhone.length < 8 || donorPhone.length > 15)) {
+      setMsg({ kind: 'error', text: 'تحقق من رقم الجوال؛ يجب أن يتكون من 8 إلى 15 رقماً.' })
+      return
+    }
     setBusy(true)
     try {
       const mode = form.display_mode
@@ -108,6 +122,7 @@ export default function AdminDonations() {
         in_kind: items,
         is_delivered: form.is_delivered,
         delivered_at: form.is_delivered ? new Date().toISOString() : null,
+        donor_phone: donorPhone,
       })
       setForm({ ...EMPTY, phase_id: form.phase_id })
       setMsg({ kind: 'ok', text: 'تم تسجيل التبرع بنجاح.' })
@@ -141,7 +156,9 @@ export default function AdminDonations() {
         title="تسجيل تبرع جديد"
         desc="اختر صيغة الاسم كما طلبها المتبرع، وأضف التبرعات العينية (مواد ووحدات) بجانب المبلغ النقدي إن وُجدت."
       >
-        <Notice kind={msg?.kind}>{msg?.text}</Notice>
+        <Notice kind={msg?.kind || (contactsError ? 'error' : 'ok')}>
+          {msg?.text || (contactsError ? `تعذّر تحميل أرقام المتبرعين: ${contactsError}` : '')}
+        </Notice>
         <form onSubmit={submit} className="grid md:grid-cols-3 gap-3">
           <div className="md:col-span-3">
             <label className="label">صيغة ظهور الاسم في السجل</label>
@@ -240,6 +257,22 @@ export default function AdminDonations() {
             />
           </Field>
 
+          <Field
+            label="رقم جوال المتبرع (اختياري)"
+            className="md:col-span-2"
+            hint="يُحوّل تلقائياً إلى صيغة دولية عند الحفظ (967 لليمني و966 للسعودي)."
+          >
+            <input
+              className="field"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              value={form.donor_phone}
+              onChange={(e) => set('donor_phone', e.target.value)}
+              placeholder="مثال: 7xxxxxxxx أو 05xxxxxxxx"
+            />
+          </Field>
+
           <label className="md:col-span-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2.5 text-[12px] font-bold text-emerald-800 cursor-pointer">
             <input
               type="checkbox"
@@ -321,7 +354,7 @@ export default function AdminDonations() {
         desc="أحدث 50 تبرعاً — يمكنك حذف أي تبرع خاطئ."
       >
         <div className="divide-y divide-slate-100 max-h-[520px] overflow-y-auto">
-          {donations.slice(0, 50).map((d) => (
+          {donationsWithContacts.slice(0, 50).map((d) => (
             <div key={d.id} className="py-3 flex items-start gap-3">
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 min-w-0">
@@ -332,6 +365,7 @@ export default function AdminDonations() {
                     donation={d}
                     onError={(error) => setMsg({ kind: 'error', text: error?.message || 'تعذّر تحديث حالة التسليم.' })}
                   />
+                  <DonationWhatsAppButton donation={d} />
                 </div>
                 <div className="text-[11px] text-slate-500 truncate">
                   {phaseTitle(d.phase_id)} · {fmtDate(d.date)}

@@ -30,6 +30,23 @@ export const CUR_NAME = { YER: 'ريال يمني', SAR: 'ريال سعودي' }
 
 export const money = (amount, currency = 'YER') => `${num(amount)} ${CUR[currency] || CUR.YER}`
 
+export const normalizeDonorPhone = (phone) => {
+  const digits = String(phone || '')
+    .replace(/[٠-٩۰-۹]/g, (digit) => {
+      const code = digit.charCodeAt(0)
+      return String(code - (code >= 0x06f0 ? 0x06f0 : 0x0660))
+    })
+    .replace(/\D/g, '')
+    .replace(/^00/, '')
+
+  if (!digits) return ''
+  if (digits.startsWith('967') || digits.startsWith('966')) return digits
+  if (digits.startsWith('05')) return `966${digits.slice(1)}`
+  if (digits.startsWith('07')) return `967${digits.slice(1)}`
+  if (digits.startsWith('7')) return `967${digits}`
+  return digits
+}
+
 export const shortMoney = (amount, currency = 'YER') => {
   const n = Number(amount) || 0
   const sign = CUR[currency] || CUR.YER

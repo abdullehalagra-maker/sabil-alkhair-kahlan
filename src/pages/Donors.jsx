@@ -12,7 +12,9 @@ import {
 import { useLiveShared } from '../lib/useLive'
 import { projectSupabase } from '../lib/project-data'
 import { usePhases } from '../hooks/useData'
+import { useDonationContacts } from '../hooks/useDonationContacts'
 import DonationDeliveryToggle from '../components/DonationDeliveryToggle'
+import DonationWhatsAppButton from '../components/DonationWhatsAppButton'
 import {
   CUR_NAME,
   displayNameFull,
@@ -35,6 +37,7 @@ export default function DonorsPage() {
   const [currencyFilter, setCurrencyFilter] = useState('all')
   const [isAdmin, setIsAdmin] = useState(false)
   const [deliveryError, setDeliveryError] = useState('')
+  const { contacts, error: contactsError } = useDonationContacts(donationsData || [], isAdmin)
 
   useEffect(() => {
     if (!projectSupabase) return undefined
@@ -80,6 +83,10 @@ export default function DonorsPage() {
       return true
     })
   }, [donations, phaseFilter, currencyFilter, q, phaseName])
+  const rowsWithContacts = useMemo(
+    () => rows.map((donation) => ({ ...donation, donor_phone: contacts[donation.id] || '' })),
+    [rows, contacts],
+  )
 
   const shownYer = rows
     .filter((r) => r.currency !== 'SAR')
@@ -128,9 +135,11 @@ export default function DonorsPage() {
           الأزرار مرتبة من الأحدث إلى الأقدم، فأي مرحلة جديدة تُضاف تأخذ أول الشريط تلقائياً.
         </p>
       </header>
-      {deliveryError && (
+      {(deliveryError || contactsError) && (
         <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] font-bold text-red-700">
-          تعذّر تحديث حالة التسليم: {deliveryError}
+          {deliveryError
+            ? `تعذّر تحديث حالة التسليم: ${deliveryError}`
+            : `تعذّر تحميل أرقام المتبرعين: ${contactsError}`}
         </p>
       )}
 
@@ -318,7 +327,7 @@ export default function DonorsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((d) => (
+                  {rowsWithContacts.map((d) => (
                     <tr
                       key={d.id}
                       className="border-b border-slate-100 last:border-0 hover:bg-sky-50/50 transition-colors"
@@ -337,6 +346,7 @@ export default function DonorsPage() {
                               onError={(error) => setDeliveryError(error?.message || 'تعذّر تحديث حالة التسليم.')}
                             />
                           )}
+                          {isAdmin && <DonationWhatsAppButton donation={d} />}
                         </div>
                       </td>
                       <td className="px-3 py-3.5 text-[13px] font-extrabold text-sky-700 tabular-nums">
@@ -401,7 +411,7 @@ export default function DonorsPage() {
 
             {/* الجوال */}
             <div className="md:hidden divide-y divide-slate-100">
-              {rows.map((d) => (
+              {rowsWithContacts.map((d) => (
                 <div key={d.id} className="p-4 flex items-start gap-3">
                   <div className="w-9 h-9 rounded-full bg-sky-50 text-sky-600 text-[12px] font-bold flex items-center justify-center shrink-0">
                     {nameInitial(d)}
@@ -417,6 +427,7 @@ export default function DonorsPage() {
                           onError={(error) => setDeliveryError(error?.message || 'تعذّر تحديث حالة التسليم.')}
                         />
                       )}
+                      {isAdmin && <DonationWhatsAppButton donation={d} />}
                       <span className="text-[13px] font-extrabold text-sky-700 tabular-nums shrink-0">
                         {Number(d.amount) > 0 ? (
                           money(d.amount, d.currency)
