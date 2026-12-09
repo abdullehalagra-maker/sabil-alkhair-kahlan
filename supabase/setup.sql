@@ -86,10 +86,9 @@ alter table public.donations
   add column if not exists delivered_at timestamptz default null;
 
 update public.donations
-set donor_phone = data ->> 'donor_phone',
+set donor_phone = coalesce(nullif(donor_phone, ''), data ->> 'donor_phone', ''),
     data = data - 'donor_phone'
-where coalesce(data ->> 'donor_phone', '') <> ''
-  and coalesce(donor_phone, '') = '';
+where data ? 'donor_phone';
 
 update public.donations set donor_phone = '' where donor_phone is null;
 alter table public.donations
@@ -120,6 +119,20 @@ revoke all on public.donations_public from public, anon, authenticated;
 drop policy if exists project_public_read on public.donations_public;
 create policy project_public_read on public.donations_public
 for select to anon, authenticated using (true);
+
+create or replace function public.extract_donation_phone()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.data ? 'donor_phone' then
+    new.donor_phone = coalesce(nullif(new.donor_phone, ''), new.data ->> 'donor_phone', '');
+    new.data = new.data - 'donor_phone';
+  end if;
+  return new;
+end
+$$;
 
 create or replace function public.sync_donation_public()
 returns trigger
@@ -164,6 +177,11 @@ end
 $$;
 
 drop trigger if exists donations_public_sync on public.donations;
+drop trigger if exists donations_extract_phone on public.donations;
+create trigger donations_extract_phone
+before insert or update on public.donations
+for each row execute function public.extract_donation_phone();
+
 create trigger donations_public_sync
 after insert or update or delete on public.donations
 for each row execute function public.sync_donation_public();
@@ -213,6 +231,7 @@ end
 $$;
 
 revoke all on function public.sync_donation_public() from public, anon, authenticated;
+revoke all on function public.extract_donation_phone() from public, anon, authenticated;
 revoke all on function public.project_donation_contacts(text[]) from public, anon;
 grant execute on function public.project_donation_contacts(text[]) to authenticated;
 
@@ -463,6 +482,7 @@ begin
           execute format('drop policy %I on public.donations', policy_name);
         end loop;
         execute 'create policy project_donations_admin_read on public.donations for select to authenticated using (public.is_project_admin())';
+        execute 'create policy project_donations_public_safe_read on public.donations for select to anon using (true)';
       else
         execute format('drop policy if exists project_public_read on public.%I', table_name);
         execute format('create policy project_public_read on public.%I for select to anon, authenticated using (true)', table_name);
@@ -476,6 +496,11 @@ $$;
 
 revoke all on public.donations from public, anon, authenticated;
 grant select on public.donations to authenticated;
+grant select (
+  id, data, display_mode, donor_name, via_name, phrase, is_anonymous,
+  amount, currency, phase_id, date, in_kind, is_delivered, delivered_at,
+  created_at, updated_at
+) on public.donations to anon;
 grant select on public.donations_public to anon, authenticated;
 grant select on public.phases, public.news, public.media, public.settings, public.ticker to anon, authenticated;
 grant insert, update, delete on public.donations, public.phases, public.news, public.media, public.settings, public.ticker to authenticated;

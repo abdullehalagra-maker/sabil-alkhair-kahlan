@@ -29,7 +29,9 @@ import {
 } from '../format'
 
 export default function DonorsPage() {
-  const { data: donationsData, loading } = useLiveShared('donations', { order: '-createdAt' })
+  const { data: donationsData, loading, error: donationsError } = useLiveShared('donations', {
+    order: '-createdAt',
+  })
   const { phases } = usePhases()
 
   const [q, setQ] = useState('')
@@ -135,11 +137,13 @@ export default function DonorsPage() {
           الأزرار مرتبة من الأحدث إلى الأقدم، فأي مرحلة جديدة تُضاف تأخذ أول الشريط تلقائياً.
         </p>
       </header>
-      {(deliveryError || contactsError) && (
+      {(deliveryError || contactsError || donationsError) && (
         <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] font-bold text-red-700">
           {deliveryError
             ? `تعذّر تحديث حالة التسليم: ${deliveryError}`
-            : `تعذّر تحميل أرقام المتبرعين: ${contactsError}`}
+            : contactsError
+              ? `تعذّر تحميل أرقام المتبرعين: ${contactsError}`
+              : `تعذّر تحميل سجل التبرعات: ${donationsError?.message || donationsError}`}
         </p>
       )}
 
@@ -293,6 +297,10 @@ export default function DonorsPage() {
             {[0, 1, 2, 3].map((i) => (
               <div key={i} className="h-10 rounded-lg bg-slate-100 animate-pulse" />
             ))}
+          </div>
+        ) : donationsError && donations.length === 0 ? (
+          <div role="alert" className="py-14 text-center text-sm font-bold text-red-600">
+            تعذّر تحميل سجل التبرعات: {donationsError.message || String(donationsError)}
           </div>
         ) : rows.length === 0 ? (
           <div className="py-14 text-center">

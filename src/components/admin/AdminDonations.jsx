@@ -40,7 +40,7 @@ const EMPTY_ITEM = { item: '', qty: '', unit: '' }
 
 export default function AdminDonations() {
   const { phases } = usePhases()
-  const { data } = useLiveShared('donations', { order: '-date' })
+  const { data, error: donationsError } = useLiveShared('donations', { order: '-date' })
   const donations = data || []
   const { contacts, error: contactsError } = useDonationContacts(donations, true)
   const donationsWithContacts = donations.map((donation) => ({
@@ -156,8 +156,13 @@ export default function AdminDonations() {
         title="تسجيل تبرع جديد"
         desc="اختر صيغة الاسم كما طلبها المتبرع، وأضف التبرعات العينية (مواد ووحدات) بجانب المبلغ النقدي إن وُجدت."
       >
-        <Notice kind={msg?.kind || (contactsError ? 'error' : 'ok')}>
-          {msg?.text || (contactsError ? `تعذّر تحميل أرقام المتبرعين: ${contactsError}` : '')}
+        <Notice kind={msg?.kind || (donationsError || contactsError ? 'error' : 'ok')}>
+          {msg?.text ||
+            (donationsError?.message
+              ? `تعذّر تحميل التبرعات: ${donationsError.message}`
+              : contactsError
+                ? `تعذّر تحميل أرقام المتبرعين: ${contactsError}`
+                : '')}
         </Notice>
         <form onSubmit={submit} className="grid md:grid-cols-3 gap-3">
           <div className="md:col-span-3">
@@ -391,7 +396,14 @@ export default function AdminDonations() {
             </div>
           ))}
           {donations.length === 0 && (
-            <p className="py-8 text-center text-[12px] text-slate-400">لا توجد تبرعات مسجّلة بعد.</p>
+            <p
+              role={donationsError ? 'alert' : undefined}
+              className={`py-8 text-center text-[12px] ${donationsError ? 'text-red-600' : 'text-slate-400'}`}
+            >
+              {donationsError?.message
+                ? `تعذّر تحميل التبرعات: ${donationsError.message}`
+                : 'لا توجد تبرعات مسجّلة بعد.'}
+            </p>
           )}
         </div>
       </AdminCard>

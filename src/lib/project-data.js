@@ -3,6 +3,32 @@ import { randomUuid } from './_uuid.js'
 
 const TABLES = new Set(['donations', 'media', 'news', 'phases', 'settings', 'stages', 'ticker'])
 const PAGE_SIZE = 1000
+const DONATION_SAFE_COLUMNS = [
+  'id',
+  'data',
+  'display_mode',
+  'donor_name',
+  'via_name',
+  'phrase',
+  'is_anonymous',
+  'amount',
+  'currency',
+  'phase_id',
+  'date',
+  'in_kind',
+  'is_delivered',
+  'delivered_at',
+  'created_at',
+  'updated_at',
+].join(',')
+const DONATION_MIRROR_FALLBACK_CODES = new Set([
+  '42P01',
+  '42501',
+  '42703',
+  'PGRST200',
+  'PGRST204',
+  'PGRST205',
+])
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 
@@ -11,6 +37,7 @@ export const projectSupabase = supabaseUrl && supabaseAnonKey
   : null
 
 let subscriptionId = 0
+let warnedDonationMirrorFallback = false
 const localListeners = new Map()
 
 export const isProjectTable = (table) => TABLES.has(table)
@@ -179,17 +206,83 @@ export async function selectProjectTable(table, filters = {}, options = {}) {
   return Number.isFinite(options.limit) ? matching.slice(0, options.limit) : matching
 }
 
+async function selectDonationFallbackPage(client, offset, mirrorError) {
+  if (!warnedDonationMirrorFallback) {
+    console.warn(
+      '[project-data] donations_public is unavailable; reading safe columns from donations.',
+      mirrorError?.message || '',
+    )
+    warnedDonationMirrorFallback = true
+  }
+
+  const fallback = await client
+    .from('donations')
+    .select(DONATION_SAFE_COLUMNS)
+    .order('id', { ascending: true })
+    .range(offset, offset + PAGE_SIZE - 1)
+  if (fallback.error) {
+    const mirrorMessage = mirrorError?.message || 'donations_public returned no rows'
+    throw new Error(
+      `تعذّر جلب التبرعات من donations_public (${mirrorMessage}) أو من أعمدة donations الآمنة (${fallback.error.message}).`,
+    )
+  }
+
+  return {
+    data: (fallback.data || []).map((row) => {
+      const data =
+        row.data && typeof row.data === 'object' && !Array.isArray(row.data) ? { ...row.data } : {}
+      delete data.donor_phone
+      return { ...row, data }
+    }),
+    usedFallback: true,
+  }
+}
+
+async function selectDonationPage(client, offset, useFallback) {
+  if (useFallback) return selectDonationFallbackPage(client, offset, null)
+
+  const mirrored = await client
+    .from('donations_public')
+    .select('*')
+    .order('id', { ascending: true })
+    .range(offset, offset + PAGE_SIZE - 1)
+
+  if (!mirrored.error && mirrored.data?.length) {
+    return { data: mirrored.data, usedFallback: false }
+  }
+  const canFallback =
+    mirrored.error &&
+    (DONATION_MIRROR_FALLBACK_CODES.has(mirrored.error.code) ||
+      /donations_public|donor_phone|permission denied|schema cache/i.test(mirrored.error.message || ''))
+  const mirrorWasEmpty = !mirrored.error && offset === 0 && !mirrored.data?.length
+  if (!canFallback && !mirrorWasEmpty) {
+    if (mirrored.error) throw mirrored.error
+    return { data: mirrored.data || [], usedFallback: false }
+  }
+
+  return selectDonationFallbackPage(client, offset, mirrored.error)
+}
+
 export async function selectAllProjectRows(table) {
   const client = requireClient(table)
   const sourceTable = table === 'donations' ? 'donations_public' : table
   const rows = []
+  let useDonationFallback = false
   for (let offset = 0; ; offset += PAGE_SIZE) {
-    const { data, error } = await client
-      .from(sourceTable)
-      .select('*')
-      .order('id', { ascending: true })
-      .range(offset, offset + PAGE_SIZE - 1)
-    if (error) throw error
+    let data
+    if (table === 'donations') {
+      const result = await selectDonationPage(client, offset, useDonationFallback)
+      data = result.data
+      useDonationFallback = result.usedFallback
+    } else {
+      const result = await client
+        .from(sourceTable)
+        .select('*')
+        .order('id', { ascending: true })
+        .range(offset, offset + PAGE_SIZE - 1)
+      if (result.error) throw result.error
+      data = result.data
+    }
     rows.push(...normalizeRows(data, table))
     if (!data || data.length < PAGE_SIZE) return rows
   }
