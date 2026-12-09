@@ -2,11 +2,11 @@ import { useLiveShared } from '../lib/useLive'
 import { CalendarDays, MapPin, Target, HandCoins, Images, Compass } from 'lucide-react'
 import { usePhases, useSettings, useTotals } from '../hooks/useData'
 import {
-  clampPct,
   fmtDate,
   num,
   phaseRaised,
   phaseTargetEq,
+  phaseWorkProgress,
   shortMoney,
   sortPhasesDesc,
 } from '../format'
@@ -63,7 +63,7 @@ export default function PhasesPage({ onDonate }) {
           {phasesDesc.map((p, i) => {
             const r = phaseRaised(totals.byPhase, p.id, rate)
             const t = phaseTargetEq(p, rate)
-            const pct = clampPct(r.eq, t)
+            const pct = phaseWorkProgress(p)
             const items = media.filter((m) => m.phase_id === p.id)
             return (
               <section
@@ -93,7 +93,7 @@ export default function PhasesPage({ onDonate }) {
                       <div className="text-2xl font-display font-extrabold text-sky-600 tabular-nums leading-none">
                         {pct}%
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-1 font-semibold">من الهدف</div>
+                      <div className="text-[10px] text-slate-400 mt-1 font-semibold">نسبة الإنجاز</div>
                     </div>
                   </div>
 

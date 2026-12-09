@@ -249,9 +249,27 @@ create table if not exists public.phases (
   sort_order numeric not null default 0,
   target_yer numeric not null default 0,
   target_sar numeric not null default 0,
+  work_progress numeric not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.phases
+  add column if not exists work_progress numeric not null default 0;
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conrelid = 'public.phases'::regclass
+      and conname = 'phases_work_progress_range'
+  ) then
+    alter table public.phases
+      add constraint phases_work_progress_range check (work_progress between 0 and 100);
+  end if;
+end
+$$;
 
 create table if not exists public.news (
   id text primary key default gen_random_uuid()::text,

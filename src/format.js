@@ -70,6 +70,11 @@ export const clampPct = (raised, target) => {
   return Math.max(0, Math.min(100, Math.round((raised / target) * 100)))
 }
 
+export const phaseWorkProgress = (phase) => {
+  const progress = Number(phase?.work_progress)
+  return Number.isFinite(progress) ? Math.max(0, Math.min(100, progress)) : 0
+}
+
 // أحسب ما تم جمعه لكل مرحلة بالريال اليمني المعادل
 export const phaseRaised = (byPhase, phaseId, rate) => {
   const p = byPhase[phaseId] || { YER: 0, SAR: 0 }

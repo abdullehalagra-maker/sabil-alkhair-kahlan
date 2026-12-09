@@ -11,6 +11,7 @@ const EMPTY = {
   location: '',
   target_yer: '',
   target_sar: '',
+  work_progress: '0',
   status: 'planning',
   start_date: '',
   end_date: '',
@@ -61,6 +62,7 @@ export default function AdminPhases() {
       location: p.location || '',
       target_yer: String(p.target_yer ?? ''),
       target_sar: String(p.target_sar ?? ''),
+      work_progress: String(p.work_progress ?? 0),
       status: p.status || 'planning',
       start_date: p.start_date || '',
       end_date: p.end_date || '',
@@ -76,6 +78,16 @@ export default function AdminPhases() {
       setMsg({ kind: 'error', text: 'عنوان المرحلة مطلوب.' })
       return
     }
+    const workProgress = Number(form.work_progress)
+    if (
+      !form.work_progress.trim() ||
+      !Number.isFinite(workProgress) ||
+      workProgress < 0 ||
+      workProgress > 100
+    ) {
+      setMsg({ kind: 'error', text: 'نسبة إنجاز العمل يجب أن تكون رقماً بين 0 و100.' })
+      return
+    }
     setBusy(true)
     const payload = {
       title: form.title.trim(),
@@ -83,6 +95,7 @@ export default function AdminPhases() {
       location: form.location.trim(),
       target_yer: Number(form.target_yer) || 0,
       target_sar: Number(form.target_sar) || 0,
+      work_progress: workProgress,
       status: form.status,
       start_date: form.start_date || '',
       end_date: form.end_date || '',
@@ -186,6 +199,18 @@ export default function AdminPhases() {
               value={form.target_sar}
               onChange={(e) => set('target_sar', e.target.value)}
               placeholder="250000"
+            />
+          </Field>
+          <Field label="نسبة إنجاز العمل (%)">
+            <input
+              className="field"
+              type="number"
+              min="0"
+              max="100"
+              step="any"
+              value={form.work_progress}
+              onChange={(e) => set('work_progress', e.target.value)}
+              placeholder="0 - 100"
             />
           </Field>
           <Field label="تاريخ البدء">

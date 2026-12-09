@@ -26,6 +26,7 @@ import {
   phaseLabel,
   phaseRaised,
   phaseTargetEq,
+  phaseWorkProgress,
   shortMoney,
   sortPhasesDesc,
 } from '../format'
@@ -78,7 +79,7 @@ export default function HomePage({ onDonate }) {
     [...phases].reverse().find((p) => p.status === 'active') || phases[phases.length - 1] || null
   const raised = active ? phaseRaised(totals.byPhase, active.id, rate) : { yer: 0, sar: 0, eq: 0 }
   const target = active ? phaseTargetEq(active, rate) : 0
-  const pct = clampPct(raised.eq, target)
+  const pct = phaseWorkProgress(active)
   const remaining = Math.max(0, target - raised.eq)
   const completed = phases.filter((p) => p.status === 'completed').length
 
@@ -171,8 +172,13 @@ export default function HomePage({ onDonate }) {
 
                     <div className="mt-5">
                       <div className="flex items-end justify-between mb-2">
-                        <span className="text-[32px] font-display font-extrabold text-sky-600 tabular-nums leading-none">
-                          {pct}%
+                        <span className="flex flex-col items-start">
+                          <span className="text-[32px] font-display font-extrabold text-sky-600 tabular-nums leading-none">
+                            {pct}%
+                          </span>
+                          <span className="text-[10px] text-slate-400 mt-1 font-semibold">
+                            نسبة الإنجاز
+                          </span>
                         </span>
                         <span className="text-[11px] text-slate-500 font-bold">
                           {num(raised.yer)} ر.ي + {num(raised.sar)} ر.س
