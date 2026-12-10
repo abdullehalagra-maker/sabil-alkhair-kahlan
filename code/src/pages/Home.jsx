@@ -105,12 +105,11 @@ export default function HomePage({ onDonate }) {
                 مبادرة مجتمعية موثوقة
               </div>
               <h1 className="font-display text-[29px] leading-[1.35] md:text-[46px] md:leading-[1.25] font-extrabold mt-4 text-slate-900">
-                مبادرة <span className="accent-text">سبيل الخير — كحلان</span>
-                <br className="hidden md:block" /> لرصف الطرق
+                مبادرة <span className="accent-text">سبيل الخير - كحلان</span>
+                <br /> رصف طريق نقيل حصن كحلان (بيت السباعي)
               </h1>
               <p className="mt-4 text-[13.5px] md:text-base leading-relaxed text-slate-600 max-w-xl">
-                منصة مجتمعية موثوقة لتوثيق وتتبع مساهمات وتبرعات أهالي الخير في رصف وتطوير طرق
-                منطقة كحلان عبر مراحل شفافة ودقيقة.
+                منصة مجتمعية موثقة لتوثيق وتتبع مساهمات وتبرعات أهالي الخير في رصف طريق نقيل حصن كحلان الطريق الرئيسية لأربع قرى (بيت السباعي - الشياح - بيت الأقرع - شمظة) بمراحل واضحة وشفافة
               </p>
               <div className="mt-6 flex flex-wrap items-center gap-3">
                 <button onClick={onDonate} className="btn-primary">
